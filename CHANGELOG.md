@@ -1,3 +1,44 @@
+# 0.6.0 (2026-12-02)
+
+## Added
+
+- Risk catalog coverage for algorithms that were previously reported as unknown, and for weak or legacy algorithms that were not flagged:
+    - Weak or legacy algorithms: RSA/DH keys below 2048 bits, RSA PKCS#1 v1.5 key transport, ECB mode, legacy SSH algorithms, Blowfish, CAST5
+    - Classical public-key algorithms: Brainpool curves, secp256k1, SRP, ECDHE-PSK
+    - Post-quantum algorithms: FrodoKEM, Classic McEliece, HQC, LMS/HSS, XMSS/XMSS^MT, NTRU-HPS/HRSS, a separate entry for ML-KEM-512 (NIST Category 1), and the SSH hybrids `mlkem768nistp256-sha256` and `mlkem1024nistp384-sha384`
+    - Regional algorithms emitted by VECTOR-Network: GOST (28147-89, R 34.10, R 34.11, Streebog), SM2, SM3, SM4 and Kerberos (KRB5) cipher suites
+    - Common name variants such as `DES-EDE3-CBC`, `sha1WithRSAEncryption`, `ecdsa-with-SHA1`, `md5WithRSAEncryption`, `SHA-512/256` and `P-256`
+- Fallback classifications for unrecognised signature, public-key encryption and key-agreement algorithms, with guidance specific to the primitive (previously only unrecognised KEMs had one)
+- Unit tests for the risk classification, scoring and TLS conversion fixes, including regression tests for every catalog correction in this release
+
+## Modified
+
+- Hash algorithms included in a TLS cipher suite are reported now as HMAC instead of as a plain hash (e.g., HMAC-SHA1 instead of SHA1)
+- The post-quantum part of a hybrid key exchange is no longer shown as a separate finding in the risk report, the CBOM explorer and the results chart
+- Risk catalog reclassifications:
+    - HMAC-SHA1 is rated medium risk instead of high (still secure as a MAC, but SHA-1 is retired by 2030); HMAC-MD5 remains high risk
+    - DSA is classified as `classically-deprecated` instead of `quantum-vulnerable`, as FIPS 186-5 no longer approves it for signature generation
+    - RSA key transport with PKCS#1 v1.5 padding (TLS static-RSA and RSA_PSK key exchange) is classified as `classically-deprecated` instead of `quantum-vulnerable`
+    - SEED is classified as `quantum-safe` with low risk instead of `classically-deprecated` (sound cipher, but not NIST/BSI approved)
+    - SHA-224, SHA-512/224 and SHA3-224 are rated low risk instead of none (NIST plans to disallow 224-bit hashes after 2030)
+    - `diffie-hellman-group14-sha1` is rated medium risk instead of high, in line with RFC 9142
+    - The retired pre-standard hybrids CECPQ1, CECPQ2 and X25519Kyber768Draft00/X25519Kyber512Draft00 are rated medium risk instead of low, with migration to X25519MLKEM768
+- Hybrid configurations are recommended as the target during the PQC transition (as by BSI and ANSSI): hybrid key exchanges require no migration, and all standalone post-quantum algorithms recommend a hybrid combination instead of "no migration required" — key exchange (ML-KEM, FrodoKEM) and signatures, including the hash-based SLH-DSA and LMS/XMSS (composite signatures)
+- Risk catalog entries with key-size bounds only apply when the component reports a numeric key size (e.g. `2048` or `2048 bits`), so weak RSA/DH keys are detected from the key size and not only from the algorithm name
+- Risk catalog rationales use one consistent explanation of Grover's algorithm, and references were updated to NIST IR 8547 (final, 2026) and BSI TR-02102-1 v2026-01
+- `TCS-011`, `ARC-011` and the VECTOR-Score user manual updated for the new classifications
+- Update product presentation website
+
+## Fixed
+
+- Results from consecutive network scans were being compiled cumulatively into the same report, regardless of the target. This bug has been fixed, producing now separate reports per target scanned.
+- Several false positives in risk reports, such as SHA-1 and MD5 reported as broken where they are only used as HMAC, descriptive text from scan output reported as unknown algorithms, and Java's `RSA/ECB` transformation reported as ECB mode
+- Several false negatives in risk reports, such as SSLv2/SSLv3 cipher suites and common elliptic curves missing, weak signatures and ciphers classified as unknown, EXPORT cipher suite names (e.g. `EXP-RC4-MD5`) not matched, and 1536-bit RSA/DH keys not flagged
+- AES components without a key size (e.g. `AES-128-CBC`) were given the AES-256 rationale; a bare `HMAC` was reported as HMAC-SHA1 and is now reported as unknown
+- Incorrect statements and references in the risk catalog, among them: SEED described as having a 64-bit block, SHA-224 credited with 128-bit collision resistance, FN-DSA described as published in FIPS 206 (2024), wrong RFCs cited for NULL (RFC 8996), EXPORT (RFC 7568) and hybrid (RFC 9420) cipher suites, quantum-related claims attributed to NIST SP 800-131A Rev.2, and unverified BSI endorsements of ChaCha20-Poly1305, BLAKE2 and NTRU
+- `ARC-011` stated that VECTOR-Score needs only the Python standard library; it now lists PyYAML, which loads the risk catalog
+
+
 # 0.5.0 (2026-10-17)
 
 ## Added
@@ -14,8 +55,7 @@
 - VECTOR-Code scans are faster: the CodeQL crypto inventory queries are precompiled when the Docker images are built instead of being compiled on every scan
 - The user manual and technical documentation have been updated as per this release
 
-
-# Fixed
+## Fixed
 - TOR's image build was failing due to external updates to the CodeQL GitHub repository. The commit-pinning mechanism in `Dockerfile` and `dev.Dockerfile` was changed to account for updates to the dependencies.
 
 

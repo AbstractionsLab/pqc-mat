@@ -242,7 +242,7 @@
 <ul>
 <li><strong>Input</strong>: any CycloneDX CBOM JSON file (produced by VECTOR-Code, VECTOR-Network, or a conformant third-party tool).</li>
 <li><strong>Output</strong>: an annotated CBOM JSON file and an optional Markdown risk report, written to configurable output paths.</li>
-<li><strong>Dependencies</strong>: Python standard library only; no external packages required. Classification data is loaded from a co-located YAML catalog file at runtime.</li>
+<li><strong>Dependencies</strong>: Python standard library plus PyYAML (<code>pyyaml</code>, declared in <code>pyproject.toml</code>), which is used to load the co-located YAML catalog file at runtime.</li>
 </ul>
 <h2>Classification catalog</h2>
 <p>The risk classification rules are encoded in a YAML data file (<code>data/algorithm-risk-catalog.yaml</code>) rather than hardcoded in source. Each catalog entry specifies: algorithm name patterns (exact and/or regex), applicable primitive types, optional key-size bounds, risk classification, risk score, rationale, recommended migration target, and normative references. This design allows the catalog to be updated independently of the scoring logic as NIST, BSI <a href="TR.html#TR-02102">TR-02102</a>, and ANSSI guidance evolves.</p>
@@ -259,32 +259,32 @@
 <tr>
 <td><code>quantum-vulnerable</code></td>
 <td><code>high</code></td>
-<td>Broken by Shor's algorithm on a CRQC (RSA, DH, ECDH, ECDSA, DSA, EdDSA, X25519/X448, NIST P-curves)</td>
+<td>Broken by Shor's algorithm on a CRQC (RSA, DH, ECDH, ECDSA, EdDSA, X25519/X448, NIST P-curves, Brainpool, secp256k1, SRP, GOST R 34.10-2001/2012, SM2)</td>
 </tr>
 <tr>
 <td><code>classically-deprecated</code></td>
-<td><code>high</code> (<code>medium</code> for SEED)</td>
-<td>Already deprecated by classical attacks (RC4, DES, 3DES, RC2, IDEA, SEED, MD5, <a href="SHA.html#SHA-1">SHA-1</a>, HMAC-SHA1, HMAC-MD5, NULL and EXPORT ciphers)</td>
+<td><code>high</code> (<code>medium</code> for HMAC-SHA1 and <code>diffie-hellman-group14-sha1</code>)</td>
+<td>Broken, retired or being retired for classical reasons (RC4, DES, 3DES, RC2, IDEA, Blowfish, CAST5, GOST 28147-89, MD5, <a href="SHA.html#SHA-1">SHA-1</a>, HMAC-SHA1, HMAC-MD5, DSA, RSA/DH keys below 2048 bits, RSA PKCS#1 v1.5 key transport, ECB mode, legacy SSH algorithms, NULL and EXPORT ciphers)</td>
 </tr>
 <tr>
 <td><code>non-hybrid</code></td>
 <td><code>medium</code></td>
-<td>Post-quantum algorithm used standalone, without a classical counterpart (ML-KEM, ML-DSA, SLH-DSA, FN-DSA, sntrup)</td>
+<td>Post-quantum algorithm used standalone, without a classical counterpart (ML-KEM, ML-DSA, SLH-DSA, FN-DSA, LMS/XMSS, FrodoKEM, Classic McEliece, HQC, NTRU/sntrup)</td>
 </tr>
 <tr>
 <td><code>hybrid</code></td>
-<td><code>low</code></td>
-<td>Classical + post-quantum key exchange (X25519MLKEM768, SecP256r1MLKEM768, sntrup761x25519-sha512, mlkem768x25519-sha256)</td>
+<td><code>low</code> (<code>medium</code> for retired pre-standard experiments)</td>
+<td>Classical + post-quantum key exchange (X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024, sntrup761x25519-sha512, mlkem768x25519-sha256; medium: CECPQ1/2, X25519Kyber768Draft00)</td>
 </tr>
 <tr>
 <td><code>quantum-safe</code></td>
-<td><code>none</code></td>
-<td>Sufficient security margin against both classical and quantum attacks (<a href="AES.html#AES-128">AES-128</a>/192/256, ChaCha20-Poly1305, <a href="SHA.html#SHA-2">SHA-2</a>, <a href="SHA.html#SHA-3">SHA-3</a>, SHAKE, BLAKE2, HMAC-<a href="SHA.html#SHA-256">SHA-256</a> or stronger)</td>
+<td><code>none</code> (<code>low</code> for lower-strength or non-approved algorithms)</td>
+<td>Sufficient security margin against both classical and quantum attacks (<a href="AES.html#AES-128">AES-128</a>/192/256, Camellia, ARIA, ChaCha20-Poly1305, <a href="SHA.html#SHA-2">SHA-2</a>, <a href="SHA.html#SHA-3">SHA-3</a>, SHAKE, BLAKE2, HMAC-<a href="SHA.html#SHA-256">SHA-256</a> or stronger; low: <a href="SHA.html#SHA-224">SHA-224</a> family, SEED, SM3, SM4, Streebog, plain PSK)</td>
 </tr>
 <tr>
 <td><code>unknown</code></td>
 <td><code>high</code></td>
-<td>Algorithm not matched by any catalog entry; manual review required</td>
+<td>Algorithm not matched by any catalog entry, or not classifiable from its name (bare HMAC, KRB5); manual review required. Unrecognised <code>signature</code>, <code>pke</code>, <code>key-agree</code> and <code>kem</code> primitives get primitive-specific guidance</td>
 </tr>
 </tbody>
 </table>

@@ -76,7 +76,7 @@ Target host:port
 |---|---|---|
 | **Scanner** | [ZGrab2](https://github.com/zmap/zgrab2) | [testssl.sh](https://testssl.sh) |
 | **What it does** | Starts an SSH handshake and records the algorithms the server advertises; no login is attempted | Probes every protocol version and cipher suite the server supports, and reads its certificate |
-| **Timeout** | 5 minutes | 10 minutes |
+| **Timeout** | 5 minutes | 10 minutes by default (`VECTOR_TESTSSL_TIMEOUT`, in seconds) |
 
 The raw scanner output is then converted into a CBOM. Each algorithm or cipher suite is broken down into its cryptographic building blocks (e.g. `curve25519-sha256` → Curve25519 key agreement + SHA-256), using mapping tables shipped with VECTOR.
 
@@ -91,7 +91,10 @@ The raw scanner output is then converted into a CBOM. Each algorithm or cipher s
 | Compression algorithms | Signature algorithms |
 | The algorithm selected in each category | Certificate signature algorithm and public key (e.g. RSA-2048, EC P-256) |
 
-Algorithms missing from the mapping tables still appear in the CBOM, but without the breakdown; TLS scans print a warning for each.
+Names missing from the mapping tables are handled differently per protocol:
+
+- **SSH** — the algorithm still appears in the CBOM, with generic properties for its category (e.g. `key-agree` for a key exchange), so VECTOR-Score can classify it by name.
+- **TLS** — a cipher suite missing from `cipher-mapping.txt` is **left out of the CBOM** and a warning is printed (`Warning: cipher '<name>' not found in cipher-mapping.txt — skipped`). Check the console output for these warnings: such suites are not scored.
 
 ## Output
 
@@ -125,5 +128,5 @@ python /home/vector/vector-project/tor/vector_network/testssl_to_cbom.py <target
 - **No authentication** — SSH scans see only what the server advertises before login.
 - **Offered, not used** — the CBOM lists what the server offers, not what a particular client would negotiate.
 - **Direct network access** — the container must reach the target; proxies are not supported.
-- **Timeouts** — unresponsive SSH targets can take up to 5 minutes to fail; large or slow TLS servers may hit the 10-minute limit before every cipher suite is tested.
-- **Mapping tables** — newly introduced algorithm names may not be recognized until the tables are updated.
+- **Timeouts** — unresponsive SSH targets can take up to 5 minutes to fail; large or slow TLS servers may hit the 10-minute limit before every cipher suite is tested. In the Dev Container, raise the TLS limit with the `VECTOR_TESTSSL_TIMEOUT` environment variable (seconds), e.g. `VECTOR_TESTSSL_TIMEOUT=1200 vector network ...`; `vector.sh` does not pass it into the standalone container.
+- **Mapping tables** — newly introduced algorithm names may not be recognized until the tables are updated; unknown TLS cipher suites are omitted from the CBOM (see above).

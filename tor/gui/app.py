@@ -328,6 +328,7 @@ def _build_cbom_html(scored_cbom: dict) -> str:
     components = [
         c for c in scored_cbom.get('components', [])
         if c.get('cryptoProperties', {}).get('assetType') == 'algorithm'
+        and not prop(c.get('properties', []), 'pqcmat:component-of')
     ]
     if not components:
         return '<div class="empty-state"><div class="empty-state__title">No algorithm components found</div></div>'
@@ -560,10 +561,12 @@ def _run_network_scan(scan_id: str, protocol: str, target: str, port: int) -> No
     _append_output(scan_id, f"Starting VECTOR-Network scan: {target}:{port} ({protocol.upper()})")
 
     proc = None
+    scan_dir = Path(tempfile.mkdtemp(prefix=f"vector-net-{scan_id[:8]}-"))
 
     try:
         env = os.environ.copy()
         env["PYTHONUNBUFFERED"] = "1"
+        env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(VECTOR_ROOT), env.get("PYTHONPATH")]))
 
         cmd = [
             sys.executable, "-m", "tor.vector_network.main",
@@ -574,7 +577,7 @@ def _run_network_scan(scan_id: str, protocol: str, target: str, port: int) -> No
 
         proc = subprocess.Popen(
             cmd,
-            cwd=str(VECTOR_ROOT),
+            cwd=str(scan_dir),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -597,11 +600,11 @@ def _run_network_scan(scan_id: str, protocol: str, target: str, port: int) -> No
             _append_output(scan_id, "Scan stopped by user")
         elif exit_code == 0:
             if protocol == "tls":
-                cbom_candidates = list(VECTOR_ROOT.glob("*_tls_cbom.json"))
-                raw_candidates = list(VECTOR_ROOT.glob("*_tls_scan.json"))
+                cbom_candidates = list(scan_dir.glob("*_tls_cbom.json"))
+                raw_candidates = list(scan_dir.glob("*_tls_scan.json"))
             else:
-                cbom_candidates = list(VECTOR_ROOT.glob("*_ssh_cbom.json"))
-                raw_candidates = list(VECTOR_ROOT.glob("*_ssh_scan.json"))
+                cbom_candidates = list(scan_dir.glob("*_ssh_cbom.json"))
+                raw_candidates = list(scan_dir.glob("*_ssh_scan.json"))
 
             cbom_files = sorted(cbom_candidates, key=lambda p: p.stat().st_mtime, reverse=True)
             raw_files = sorted(raw_candidates,  key=lambda p: p.stat().st_mtime, reverse=True)
@@ -640,6 +643,7 @@ def _run_network_scan(scan_id: str, protocol: str, target: str, port: int) -> No
     finally:
         if proc is not None:
             _unregister_process(scan_id)
+        shutil.rmtree(scan_dir, ignore_errors=True)
 
 
 @app.route("/")

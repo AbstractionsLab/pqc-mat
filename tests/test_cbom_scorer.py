@@ -152,3 +152,23 @@ class TestCbomScorer:
         assert aes256 is not None
         classification = _get_prop(aes256.get("properties", []), "pqcmat:risk-classification")
         assert classification == "quantum-safe"
+
+    def test_pq_part_of_hybrid_is_scored_as_part_of_the_hybrid(self):
+        def algorithm(ref, name, primitive, refs=None):
+            props = {"primitive": primitive}
+            if refs:
+                props["primitiveRefs"] = refs
+            return {"type": "cryptographic-asset", "bom-ref": ref, "name": name,
+                    "cryptoProperties": {"assetType": "algorithm", "algorithmProperties": props}}
+
+        cbom = {"bomFormat": "CycloneDX", "specVersion": "1.6", "metadata": {"component": {"name": "host"}},
+                "components": [algorithm("h", "X25519MLKEM768", "kem", ["e", "k"]),
+                               algorithm("e", "x25519", "ecc"),
+                               algorithm("k", "MLKEM768", "kem"),
+                               algorithm("s", "MLKEM1024", "kem")]}
+        props = {c["name"]: c.get("properties", []) for c in score_cbom(cbom)["components"]}
+
+        assert _get_prop(props["MLKEM768"], "pqcmat:risk-classification") == "hybrid"
+        assert _get_prop(props["MLKEM768"], "pqcmat:component-of") == "X25519MLKEM768"
+        assert _get_prop(props["MLKEM1024"], "pqcmat:risk-classification") == "non-hybrid"
+        assert _get_prop(props["MLKEM1024"], "pqcmat:component-of") is None

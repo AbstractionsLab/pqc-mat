@@ -344,6 +344,191 @@
       </div>
 
       <!-- ===============================================
+           v0.6.0
+           =============================================== -->
+      <div class="release" id="v0.6.0">
+        <div class="release-heading">
+          <h2 class="release-title">v0.6.0</h2>
+          <span class="release-date">December 2026</span>
+        </div>
+
+        <!-- main feature -->
+        <div class="feature-card highlight">
+          <div class="new-badge">New feature</div>
+          <h3>Extended quantum risk catalog coverage</h3>
+          <p>
+            The VECTOR-Score risk catalog now classifies many algorithms that were previously
+            reported as unknown, and flags weak or legacy algorithms that were missed.
+            Unrecognised signature, public-key encryption, and key-agreement algorithms now
+            get a fallback classification with guidance specific to the primitive.
+          </p>
+
+          <table class="detail-table" aria-label="New catalog coverage">
+            <thead>
+              <tr>
+                <th>Category</th>
+                <th>Added algorithms</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Weak or legacy</strong></td>
+                <td>RSA/DH keys below 2048 bits, RSA PKCS#1 v1.5 key transport, ECB mode, legacy SSH algorithms, Blowfish, CAST5</td>
+              </tr>
+              <tr>
+                <td><strong>Classical public-key</strong></td>
+                <td>Brainpool curves, secp256k1, SRP, ECDHE-PSK</td>
+              </tr>
+              <tr>
+                <td><strong>Post-quantum</strong></td>
+                <td>FrodoKEM, Classic McEliece, HQC, LMS/HSS, XMSS/XMSS^MT, NTRU-HPS/HRSS, ML-KEM-512, and the SSH ML-KEM hybrids</td>
+              </tr>
+              <tr>
+                <td><strong>Regional</strong></td>
+                <td>GOST, SM2/SM3/SM4, and Kerberos (KRB5) cipher suites</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <div class="chips">
+            <span class="chip">VECTOR-Score</span>
+            <span class="chip">YAML catalog</span>
+            <span class="chip">fallback classification</span>
+            <span class="chip">regression tests</span>
+          </div>
+        </div>
+
+        <div class="feature-card">
+          <h3>Hybrid configurations as the migration target</h3>
+          <p>
+            In line with BSI and ANSSI, hybrid configurations are now the recommended target
+            during the PQC transition. Hybrid key exchanges require no migration, while
+            standalone post-quantum algorithms (ML-KEM, FrodoKEM, SLH-DSA, LMS/XMSS)
+            recommend a hybrid or composite combination. The post-quantum part of a hybrid
+            key exchange is no longer reported as a separate finding.
+          </p>
+          <div class="chips">
+            <span class="chip">hybrid KEMs</span>
+            <span class="chip">composite signatures</span>
+            <span class="chip">BSI</span>
+            <span class="chip">ANSSI</span>
+          </div>
+        </div>
+
+        <div class="feature-card">
+          <h3>More accurate risk reports</h3>
+          <p>
+            Several false positives and false negatives have been fixed. Hashes used inside a
+            TLS cipher suite are now reported as HMAC (e.g. HMAC-SHA1 instead of SHA1), weak
+            RSA/DH keys are detected from the reported key size, and SSLv2/SSLv3 and EXPORT
+            cipher suites are now flagged. Some ratings were revised, e.g. HMAC-SHA1 moves to
+            medium risk, and DSA and RSA PKCS#1 v1.5 key transport to
+            <code>classically-deprecated</code>.
+          </p>
+          <div class="chips">
+            <span class="chip">false positives</span>
+            <span class="chip">false negatives</span>
+            <span class="chip">HMAC</span>
+            <span class="chip">key size</span>
+            <span class="chip">reclassifications</span>
+          </div>
+        </div>
+
+        <div class="feature-card">
+          <h3>Corrected rationales and updated references</h3>
+          <p>
+            Incorrect statements and citations in the risk catalog have been corrected.
+            Rationales now share one consistent explanation of Grover&#8217;s algorithm, and
+            references are updated to NIST IR&nbsp;8547 (final, 2026) and
+            BSI&nbsp;TR-02102-1 v2026-01.
+          </p>
+          <div class="chips">
+            <span class="chip">NIST IR 8547</span>
+            <span class="chip">BSI TR-02102-1</span>
+            <span class="chip">rationales</span>
+          </div>
+        </div>
+
+        <div class="feature-card">
+          <h3>Separate reports per network scan target</h3>
+          <p>
+            Consecutive VECTOR-Network scans were compiled into the same report regardless
+            of the target. Each scanned target now gets its own report.
+          </p>
+          <div class="chips">
+            <span class="chip">VECTOR-Network</span>
+            <span class="chip">bug fix</span>
+          </div>
+        </div>
+
+      </div>
+      <!-- /v0.6.0 -->
+
+      <hr class="release-divider">
+
+      <!-- ===============================================
+           v0.5.0
+           =============================================== -->
+      <div class="release" id="v0.5.0">
+        <div class="release-heading">
+          <h2 class="release-title">v0.5.0</h2>
+          <span class="release-date">October 2026</span>
+        </div>
+
+        <!-- main feature -->
+        <div class="feature-card highlight">
+          <div class="new-badge">New feature</div>
+          <h3>GitHub URLs, folder selection, and scan stopping in the web interface</h3>
+          <p>
+            The web interface can now scan source code from a GitHub URL, and the source
+            folder for VECTOR-Code can be chosen with a file explorer. Running scans can be
+            stopped from the scan details page.
+          </p>
+          <div class="chips">
+            <span class="chip">GUI</span>
+            <span class="chip">GitHub URL</span>
+            <span class="chip">file explorer</span>
+            <span class="chip">stop scan</span>
+          </div>
+        </div>
+
+        <div class="feature-card">
+          <h3>Faster VECTOR-Code scans</h3>
+          <p>
+            The CodeQL crypto inventory queries are now precompiled when the Docker images are
+            built, instead of being compiled on every scan.
+          </p>
+          <div class="chips">
+            <span class="chip">CodeQL</span>
+            <span class="chip">precompiled queries</span>
+            <span class="chip">performance</span>
+          </div>
+        </div>
+
+        <div class="feature-card">
+          <h3>Smaller, reproducible Docker images on Python 3.12</h3>
+          <p>
+            The images now use <code>python:3.12-slim-trixie</code> and are smaller and faster
+            to rebuild: only the zgrab2 binary is shipped instead of the Go toolchain, the
+            CodeQL CLI is pinned and checksum-verified, and source code changes no longer
+            rebuild the external tools. cryptobom-forge and its dependencies are pinned in
+            <code>cryptobom-requirements.txt</code>. A build failure caused by upstream
+            changes to the CodeQL repository has also been fixed.
+          </p>
+          <div class="chips">
+            <span class="chip">Python 3.12</span>
+            <span class="chip">Dockerfile</span>
+            <span class="chip">dev.Dockerfile</span>
+            <span class="chip">pinned dependencies</span>
+          </div>
+        </div>
+
+      </div>
+      <!-- /v0.5.0 -->
+
+      <hr class="release-divider">
+
+      <!-- ===============================================
            v0.4.0
            =============================================== -->
       <div class="release" id="v0.4.0">
@@ -368,7 +553,6 @@
             <span class="chip">vector.sh</span>
             <span class="chip">CI/CD</span>
             <span class="chip">standalone deployment</span>
-            <span class="chip">SRS-018</span>
           </div>
         </div>
 
@@ -384,7 +568,6 @@
             <span class="chip">vector gui</span>
             <span class="chip">--port</span>
             <span class="chip">web interface</span>
-            <span class="chip">SRS-019</span>
           </div>
         </div>
 

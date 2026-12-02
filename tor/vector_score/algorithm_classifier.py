@@ -66,17 +66,21 @@ def _entry_to_result(entry: dict) -> RiskClassification:
 
 
 def _param_in_range(entry: dict, param_set_identifier: Optional[str]) -> bool:
-    """Return True if the entry's key-size range matches the given parameterSetIdentifier."""
+    """Return True if the entry's key-size range matches the given parameterSetIdentifier.
+
+    Entries without key-size bounds always match. Entries with bounds match only when the
+    parameterSetIdentifier starts with an integer (e.g. "2048" or "2048 bits") inside the bounds:
+    when the key size is missing or not numeric, a bounded entry is skipped so that a later,
+    size-independent entry applies.
+    """
     min_bits = entry.get("min_key_bits")
     max_bits = entry.get("max_key_bits")
     if min_bits is None and max_bits is None:
         return True
-    if param_set_identifier is None:
-        return True
-    try:
-        bits = int(param_set_identifier)
-    except (ValueError, TypeError):
-        return min_bits is None and max_bits is None
+    match = re.match(r"\s*(\d+)", str(param_set_identifier)) if param_set_identifier is not None else None
+    if match is None:
+        return False
+    bits = int(match.group(1))
     if min_bits is not None and bits < min_bits:
         return False
     if max_bits is not None and bits > max_bits:
@@ -91,10 +95,12 @@ def classify(
 ) -> RiskClassification:
     """Classify a cryptographic algorithm by its quantum risk.
 
-    Matching order:
+    Matching order (within each pass, the first catalog entry in file order wins):
       1. Exact name match (case-insensitive), respecting key-size range if specified.
-      2. Regex pattern match on name, respecting key-size range.
-      3. Primitive-type fallback (entries with no name_patterns that match primitive).
+      2. Regex full match on name (case-insensitive), respecting key-size range.
+         An entry with min_key_bits/max_key_bits only matches when a numeric key size is given.
+      3. Primitive-type fallback: only entries with empty name_patterns whose primitive_types
+         contain the component's primitive.
       4. Unknown.
 
     Args:

@@ -41,7 +41,8 @@ function buildPieChart(cbom) {
   if (!canvas || !legend) return;
 
   const components = (cbom.components || []).filter(c =>
-    c.cryptoProperties && c.cryptoProperties.assetType === 'algorithm'
+    c.cryptoProperties && c.cryptoProperties.assetType === 'algorithm' &&
+    !(c.properties || []).some(p => p.name === 'pqcmat:component-of')
   );
   if (components.length === 0) {
     canvas.parentElement.style.display = 'none';

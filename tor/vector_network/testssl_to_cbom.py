@@ -57,15 +57,15 @@ ENC_MAP = {
 
 MAC_MAP = {
     "AEAD":       None,
-    "SHA1":       ("SHA-1",        "160"),
-    "SHA256":     ("SHA-256",      "256"),
-    "SHA384":     ("SHA-384",      "384"),
-    "MD5":        ("MD5",          "128"),
+    "SHA1":       ("HMAC-SHA1",    "160"),
+    "SHA256":     ("HMAC-SHA256",  "256"),
+    "SHA384":     ("HMAC-SHA384",  "384"),
+    "MD5":        ("HMAC-MD5",     "128"),
     "GOST89IMIT": ("GOST-28147-IMIT", None),
     "GOST94":     ("GOST-94",      None),
     "GOSTR3411":  ("GOST-R-34.11", None),
     "STREEBOG256":("Streebog-256", "256"),
-    "M1":         ("MD5",          "128"),
+    "M1":         ("HMAC-MD5",     "128"),
     "Null":       None,
 }
 
@@ -164,6 +164,7 @@ def load_curves_mapping():
 
 
 CURVES_MAPPING = load_curves_mapping()
+CURVE_ALIASES = {"prime192v1": "secp192r1", "prime256v1": "secp256r1", "X25519": "x25519", "X448": "x448"}
 
 
 def build_hybrid_decomposition(curves_mapping):
@@ -235,8 +236,8 @@ def _decompose_from_mapping(entry):
     if mac in MAC_MAP and MAC_MAP[mac] is not None:
         mac_name, mac_param = MAC_MAP[mac]
         algo = {
-            "name": mac_name, "primitive": "hash",
-            "cryptoFunctions": ["digest"],
+            "name": mac_name, "primitive": "mac",
+            "cryptoFunctions": ["tag"],
         }
         if mac_param:
             algo["parameterSetIdentifier"] = mac_param
@@ -282,11 +283,11 @@ def get_dh_groups(data):
     finding = item["finding"]
     if "not offered" in finding.lower() or "not supported" in finding.lower():
         return []
-    unknown_match = re.match(r"Unknown DH group \((\d+) bits\)", finding)
-    if unknown_match:
-        bits = unknown_match.group(1)
-        return [f"DH-custom-{bits}"]
-    return finding.split()
+    groups = finding.split()
+    if all(g.lower().startswith("ffdhe") for g in groups):
+        return groups
+    bits = re.search(r"(\d+)[ -]bits?\b", finding)
+    return [f"DH-custom-{bits.group(1)}"] if bits else []
 
 
 def get_cert_info(data, prefix):
@@ -339,6 +340,8 @@ def parse_testssl_json(data):
     for name, tid in version_ids.items():
         result["versions"][name] = get_version_status(data, tid)
 
+    result["ciphers_ssl2"] = get_ciphers(data, "cipher-ssl2_")
+    result["ciphers_ssl3"] = get_ciphers(data, "cipher-ssl3_")
     result["ciphers_tls10"] = get_ciphers(data, "cipher-tls1_x")
     result["ciphers_tls11"] = get_ciphers(data, "cipher-tls1_1_")
     result["ciphers_tls12"] = get_ciphers(data, "cipher-tls1_2_")
@@ -413,6 +416,7 @@ def generate_cbom(parsed_data, target, port):
     algo_refs = {} 
 
     all_cipher_suites = set(
+        parsed_data.get("ciphers_ssl2", []) + parsed_data.get("ciphers_ssl3", []) +
         parsed_data["ciphers_tls10"] + parsed_data["ciphers_tls11"] +
         parsed_data["ciphers_tls12"] + parsed_data["ciphers_tls13"]
     )
@@ -440,6 +444,7 @@ def generate_cbom(parsed_data, target, port):
         suite_algo_refs[suite_name] = refs
 
     for curve in parsed_data["curves"]:
+        curve = CURVE_ALIASES.get(curve, curve)
         if curve not in CURVES_MAPPING:
             continue
         _add_group_or_curve(
@@ -545,8 +550,8 @@ def generate_cbom(parsed_data, target, port):
         })
 
     version_to_ciphers = {
-        "SSLv2":   [],
-        "SSLv3":   [],
+        "SSLv2":   parsed_data.get("ciphers_ssl2", []),
+        "SSLv3":   parsed_data.get("ciphers_ssl3", []),
         "TLSv1.0": parsed_data["ciphers_tls10"],
         "TLSv1.1": parsed_data["ciphers_tls11"],
         "TLSv1.2": parsed_data["ciphers_tls12"],

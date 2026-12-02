@@ -13,9 +13,11 @@ CBOM_MOUNT_POINT="/cbom-input"
 GUI_HOST_MOUNT_POINT="/mnt/host-home"
 DEMO_PROJECT_PATH="/home/vector/test-project/cryptography"
 DEFAULT_OUTPUT_DIR="output"
+GUI_SCANS_MOUNT_POINT="/data/scans"
 
 SCRIPT_NAME="$(basename "$0")"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+GUI_SCANS_DIR_DEFAULT="${VECTOR_DATA_DIR:-${SCRIPT_DIR}/vector-scans}"
 
 info() { printf '%s: %s\n' "$SCRIPT_NAME" "$1"; }
 err()  { printf '%s: error: %s\n' "$SCRIPT_NAME" "$1" >&2; }
@@ -39,13 +41,16 @@ Usage:
       Start VECTOR-GUI (same as "gui" below). Builds the image first only
       if it doesn't exist yet.
 
-  ./${SCRIPT_NAME} gui [--port PORT] [--source-dir DIR]
+  ./${SCRIPT_NAME} gui [--port PORT] [--source-dir DIR] [--data-dir DIR]
       Start VECTOR-GUI and print the local address to open in a browser.
       --port        local port to publish (default: ${GUI_PORT_DEFAULT})
       --source-dir  host directory to make available inside the
                     container at ${GUI_HOST_MOUNT_POINT}, so it can be
                     entered as a source path in the web form
                     (default: the directory containing this script)
+      --data-dir    host directory where scan history and results are
+                    stored, so they survive restarts; created if missing
+                    (default: ${GUI_SCANS_DIR_DEFAULT}, or \$VECTOR_DATA_DIR)
 
   ./${SCRIPT_NAME} cli
       Show the vector CLI help.
@@ -155,6 +160,7 @@ is_github_url() {
 cmd_gui() {
   local port="$GUI_PORT_DEFAULT"
   local source_dir="$SCRIPT_DIR"
+  local data_dir="$GUI_SCANS_DIR_DEFAULT"
 
   while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -166,6 +172,10 @@ cmd_gui() {
         shift
         [ "$#" -gt 0 ] || { err "--source-dir requires a value."; return 1; }
         source_dir="$1"; shift ;;
+      --data-dir)
+        shift
+        [ "$#" -gt 0 ] || { err "--data-dir requires a value."; return 1; }
+        data_dir="$1"; shift ;;
       -h|--help)
         usage; return 0 ;;
       *)
@@ -182,10 +192,16 @@ cmd_gui() {
     info "Host directory available inside the container at ${GUI_HOST_MOUNT_POINT}"
   fi
 
+  mkdir -p "$data_dir" || { err "Cannot create data directory: ${data_dir}"; return 1; }
+  validate_dir "$data_dir" "Data" || return 1
+  mounts+=(-v "$(abspath "$data_dir"):${GUI_SCANS_MOUNT_POINT}")
+  info "Scan history and results are stored in $(abspath "$data_dir")"
+
   info "Starting VECTOR-GUI — open http://localhost:${port} once it reports running (Ctrl+C to stop)"
   docker run --rm $(tty_flags) --name "$GUI_CONTAINER_NAME" \
     -p "${port}:${port}" \
     -e "VECTOR_PORT=${port}" \
+    -e "VECTOR_SCANS_DIR=${GUI_SCANS_MOUNT_POINT}" \
     ${mounts[@]+"${mounts[@]}"} \
     "$IMAGE_NAME" gui --port "${port}"
 }

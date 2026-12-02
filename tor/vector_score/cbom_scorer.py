@@ -59,6 +59,25 @@ def _annotate_component(component: dict) -> dict:
     return annotated
 
 
+def _mark_hybrid_kem_parts(components: list) -> None:
+    by_ref = {c.get("bom-ref"): c for c in components}
+    for component in components:
+        props = {p["name"]: p["value"] for p in component.get("properties", [])}
+        if props.get("pqcmat:risk-classification") != "hybrid":
+            continue
+        for ref in (_get_algo_props(component) or {}).get("primitiveRefs") or []:
+            part = by_ref.get(ref)
+            if part is None or (_get_algo_props(part) or {}).get("primitive") != "kem":
+                continue
+            for prop in part.get("properties", []):
+                if prop["name"] == "pqcmat:risk-classification":
+                    prop["value"] = "hybrid"
+                elif prop["name"] == "pqcmat:risk-score":
+                    prop["value"] = props.get("pqcmat:risk-score", prop["value"])
+            if not any(p["name"] == "pqcmat:component-of" for p in part["properties"]):
+                part["properties"].append({"name": "pqcmat:component-of", "value": component.get("name", "")})
+
+
 def score_cbom(cbom: dict) -> dict:
     """Annotate a CycloneDX CBOM dict with quantum risk properties.
 
@@ -78,6 +97,7 @@ def score_cbom(cbom: dict) -> dict:
     # Annotate each algorithm component
     components = scored.get("components", [])
     scored["components"] = [_annotate_component(c) for c in components]
+    _mark_hybrid_kem_parts(scored["components"])
 
     # Add scored-at timestamp to metadata.properties
     metadata = scored.setdefault("metadata", {})

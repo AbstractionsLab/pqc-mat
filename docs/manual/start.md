@@ -84,7 +84,7 @@ vector code /mnt/host-home/<path-to-project> --name my-app --output results  # d
 
 | Command | Output |
 |---|---|
-| `code` | `<output>/cbom/crypto-<language>-cbom.json` (plus `crypto-combined-cbom.json` for multi-language projects), SARIF results, and CodeQL databases |
+| `code` | One CBOM in `<output>/cbom/`: `crypto-<language>-cbom.json` for a single-language project, `crypto-combined-cbom.json` for a multi-language one; plus SARIF results and CodeQL databases |
 | `network` | `<output>/<target>_<protocol>_scan.json` (raw scanner output) and `<output>/<target>_<protocol>_cbom.json` |
 | `score` | `<input-file-name>_scored.json` (annotated CBOM) and `<input-file-name>_risk_report.md`, next to the input file |
 
@@ -106,7 +106,7 @@ Open `http://localhost:<port>` and select **New Scan**:
 
   ![VECTOR-Network scan form](./assets/VECTOR-GUI-NetScan.png)
 
-The scan page streams live output; use **Stop** to cancel a running scan. Completed scans, with their risk report, CBOM explorer, and raw output, are listed under **Scan history**.
+The scan page streams live output; use **Stop** to cancel a running scan. Completed scans, with their risk report, CBOM explorer, and raw output, are listed under **Scan history**. The history is kept in memory only and is lost when the GUI stops, so download the results you want to keep.
 
 The GUI scores each scan automatically. The results can be downloaded as `cbom_<scan-id>_scored.json` (annotated CBOM) and `risk_report_<scan-id>.md`, where `<scan-id>` is the first 8 characters of the scan ID.
 
@@ -121,6 +121,7 @@ The GUI scores each scan automatically. The results can be downloaded as `cbom_<
 - **One target per run** — neither VECTOR-Code nor VECTOR-Network scans multiple targets in a single invocation.
 - **Public repositories only** — private GitHub repositories requiring authentication are not supported.
 - **Network access** — VECTOR-Network must be able to reach the target host and port.
+- **GUI scan history** — not persisted; it is cleared when the GUI stops (the `--data-dir` option of `vector.sh gui` is not used yet).
 
 ## Further reading
 

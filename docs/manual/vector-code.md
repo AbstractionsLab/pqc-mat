@@ -101,9 +101,12 @@ Local path or GitHub URL
         │  runs crypto inventory queries → SARIF output
         ▼
   cryptobom generate
-        │  merges SARIF files into a unified CycloneDX 1.6 CBOM JSON
+        │  converts the SARIF files into one CBOM
         ▼
-  <output_dir>/cbom/<app_name>-cbom.json
+  normalisation
+        │  fixes field names and values so the CBOM is valid CycloneDX 1.6
+        ▼
+  <output_dir>/cbom/crypto-<language>-cbom.json  or  crypto-combined-cbom.json
 ```
 
 ### CodeQL queries
@@ -122,8 +125,9 @@ The VECTOR images precompile these queries at build time to prevent each scan ha
 |---|---|
 | Python | Supported (e.g. `cryptography`, `hashlib`, `ssl`) |
 | C, C++ | Supported — OpenSSL only; C and C++ share one `cpp` database |
+| Java | Detected, but the image contains no Java queries |
 
-The query step is skipped for not supported languages and a warning is printed; no SARIF file is produced.
+The query step is skipped for languages without queries (Java) and a warning is printed; no SARIF file is produced for them.
 
 
 ## Output

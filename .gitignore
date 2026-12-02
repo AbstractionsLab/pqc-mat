@@ -172,3 +172,6 @@ tor/VECTOR-Code/output/
 # VECTOR-Network outputs
 tor/VECTOR-Network/*_scan.json
 tor/VECTOR-Network/*_cbom.json
+
+# Claude Code personal settings
+.claude/settings.local.json

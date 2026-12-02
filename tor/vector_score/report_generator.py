@@ -95,6 +95,8 @@ def _get_algo_findings(components: list) -> list:
         if crypto.get("assetType") != "algorithm":
             continue
         props = comp.get("properties", [])
+        if _get_pqcmat_prop(props, "pqcmat:component-of"):
+            continue
         classification = _get_pqcmat_prop(props, "pqcmat:risk-classification")
         if not classification:
             continue

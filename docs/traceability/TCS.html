@@ -664,38 +664,50 @@
 </code></pre>
 <h2>Expected outcome</h2>
 <ol>
-<li>All 33 test methods pass. No failures, no errors. Each algorithm is assigned the correct classification label and risk score as defined in <code>tor/vector_score/data/algorithm-risk-catalog.yaml</code>:</li>
+<li>All 62 test methods pass. No failures, no errors. Each algorithm is assigned the correct classification label and risk score as defined in <code>tor/vector_score/data/algorithm-risk-catalog.yaml</code>:</li>
 </ol>
 <h3>Category 1 — quantum-vulnerable (expected: classification = "quantum-vulnerable", risk_score = "high")</h3>
 <p>1.1. Running <code>classify("RSA", "pke", None)</code> — asserts <code>classification == "quantum-vulnerable"</code> and <code>risk_score == "high"</code>.
 1.2. Running <code>classify("ECDHE", "key-agree", None)</code> — asserts <code>classification == "quantum-vulnerable"</code> and <code>risk_score == "high"</code>.
 1.3. Running <code>classify("DHE", "key-agree", None)</code> — asserts <code>classification == "quantum-vulnerable"</code> and <code>risk_score == "high"</code>.
 1.4. Running <code>classify("ECDSA", "signature", None)</code> — asserts <code>classification == "quantum-vulnerable"</code> and <code>risk_score == "high"</code>.
-1.5. Running <code>classify("DSA", "signature", None)</code> — asserts <code>classification == "quantum-vulnerable"</code> and <code>risk_score == "high"</code>.</p>
-<h3>Category 2 — classically-deprecated (expected: classification = "classically-deprecated", risk_score = "high")</h3>
+1.5. Running <code>classify("RSA", None, "2048")</code> and <code>classify("RSA", None, None)</code> — assert <code>classification == "quantum-vulnerable"</code>.</p>
+<h3>Category 2 — classically-deprecated (expected: classification = "classically-deprecated")</h3>
 <p>1.6. Running <code>classify("RC4", "stream-cipher", None)</code> — asserts <code>classification == "classically-deprecated"</code> and <code>risk_score == "high"</code>.
 1.7. Running <code>classify("DES", "block-cipher", None)</code> — asserts <code>classification == "classically-deprecated"</code>.
-1.8. Running <code>classify("MD5", "hash", None)</code> — asserts <code>classification == "classically-deprecated"</code>.</p>
+1.8. Running <code>classify("MD5", "hash", None)</code> — asserts <code>classification == "classically-deprecated"</code>.
+1.9. Running <code>classify("DSA", "signature", None)</code> — asserts <code>classification == "classically-deprecated"</code> and <code>risk_score == "high"</code> (FIPS 186-5).
+1.10. Running <code>classify("SHA-1", "hash", None)</code> — asserts <code>classification == "classically-deprecated"</code> and <code>risk_score == "high"</code>.
+1.11. Running <code>classify("3DES-EDE", "block-cipher", None)</code> — asserts <code>classification == "classically-deprecated"</code> and <code>risk_score == "high"</code>.
+1.12. Running <code>classify("HMAC-SHA1", "mac", None)</code> — asserts <code>classification == "classically-deprecated"</code> and <code>risk_score == "medium"</code>; <code>classify("HMAC-MD5", "mac", None)</code> — asserts <code>risk_score == "high"</code>.
+1.13. Running <code>classify("RSA", None, "1024")</code> — asserts <code>classification == "classically-deprecated"</code> (key size below 2048 bits taken from the parameterSetIdentifier).
+1.14. Running <code>classify("RSA-KeyTransport", "pke", None)</code> — asserts <code>classification == "classically-deprecated"</code> (PKCS#1 v1.5 key transport).
+1.15. Running <code>classify("EXP-RC4-MD5", None, None)</code> — asserts <code>classification == "classically-deprecated"</code>.
+1.16. Running <code>classify("diffie-hellman-group14-sha1", None, None)</code> — asserts <code>classification == "classically-deprecated"</code> and <code>risk_score == "medium"</code>.</p>
 <h3>Category 3 — non-hybrid (expected: classification = "non-hybrid", risk_score = "medium")</h3>
-<p>1.9. Running <code>classify("ML-KEM-768", "kem", None)</code> — asserts <code>classification == "non-hybrid"</code> and <code>risk_score == "medium"</code>.
-1.10. Running <code>classify("ML-KEM-1024", "kem", None)</code> — asserts <code>classification == "non-hybrid"</code> and <code>risk_score == "medium"</code>.
-1.11. Running <code>classify("ML-DSA-65", "signature", None)</code> — asserts <code>classification == "non-hybrid"</code> and <code>risk_score == "medium"</code>.
-1.12. Running <code>classify("SLH-DSA", "signature", None)</code> — asserts <code>classification == "non-hybrid"</code> and <code>risk_score == "medium"</code>.
-1.13. Running <code>classify("ML-KEM-512", "kem", None)</code> — asserts <code>classification == "non-hybrid"</code>.
-1.14. Running <code>classify("AES-128-GCM", "block-cipher", "128")</code> — asserts <code>classification == "non-hybrid"</code> and <code>risk_score == "medium"</code>.
-1.15. Running <code>classify("SHA-1", "hash", None)</code> — asserts <code>classification == "non-hybrid"</code> and <code>risk_score == "medium"</code>.
-1.16. Running <code>classify("3DES-EDE", "block-cipher", None)</code> — asserts <code>classification == "non-hybrid"</code> and <code>risk_score == "medium"</code>.</p>
-<h3>Category 4 — hybrid (expected: classification = "hybrid", risk_score = "low")</h3>
-<p>1.17. Running <code>classify("X25519MLKEM768", None, None)</code> — asserts <code>classification == "hybrid"</code> and <code>risk_score == "low"</code>.
-1.18. Running <code>classify("SecP256r1MLKEM768", None, None)</code> — asserts <code>classification == "hybrid"</code> and <code>risk_score == "low"</code>.</p>
-<h3>Category 5 — quantum-safe (expected: classification = "quantum-safe", risk_score = "none")</h3>
-<p>1.19. Running <code>classify("AES-256-GCM", "block-cipher", "256")</code> — asserts <code>classification == "quantum-safe"</code> and <code>risk_score == "none"</code>.
-1.20. Running <code>classify("SHA-256", "hash", "256")</code> — asserts <code>classification == "quantum-safe"</code> and <code>risk_score == "none"</code>.
-1.21. Running <code>classify("SHA-384", "hash", "384")</code> — asserts <code>classification == "quantum-safe"</code>.
-1.22. Running <code>classify("SHA-512", "hash", "512")</code> — asserts <code>classification == "quantum-safe"</code>.
-1.23. Running <code>classify("ChaCha20-Poly1305", "ae", None)</code> — asserts <code>classification == "quantum-safe"</code>.</p>
+<p>1.17. Running <code>classify("ML-KEM-768", "kem", None)</code> — asserts <code>classification == "non-hybrid"</code> and <code>risk_score == "medium"</code>.
+1.18. Running <code>classify("ML-KEM-1024", "kem", None)</code> — asserts <code>classification == "non-hybrid"</code> and <code>risk_score == "medium"</code>.
+1.19. Running <code>classify("ML-DSA-65", "signature", None)</code> — asserts <code>classification == "non-hybrid"</code> and <code>risk_score == "medium"</code>.
+1.20. Running <code>classify("SLH-DSA", "signature", None)</code> — asserts <code>classification == "non-hybrid"</code> and <code>risk_score == "medium"</code>.
+1.20a. Running <code>classify(name, None, None)</code> for ML-<a href="KEM.html#KEM-768">KEM-768</a>, ML-<a href="DSA.html#DSA-65">DSA-65</a>, SLH-DSA, LMS and XMSS — asserts the recommended migration is a hybrid combination, not "No migration required".
+1.21. Running <code>classify("ML-KEM-512", "kem", None)</code> — asserts <code>classification == "non-hybrid"</code>, <code>risk_score == "medium"</code> and a rationale naming NIST security Category 1.
+1.22. Running <code>classify(name, None, None)</code> for FrodoKEM, Classic McEliece, HQC, LMS, XMSS, FN-DSA and NTRU names — asserts <code>classification == "non-hybrid"</code> and <code>risk_score == "medium"</code>.</p>
+<h3>Category 4 — hybrid (expected: classification = "hybrid")</h3>
+<p>1.23. Running <code>classify("X25519MLKEM768", None, None)</code> — asserts <code>classification == "hybrid"</code>, <code>risk_score == "low"</code> and no migration required.
+1.24. Running <code>classify("SecP256r1MLKEM768", None, None)</code> — asserts <code>classification == "hybrid"</code> and <code>risk_score == "low"</code>.
+1.25. Running <code>classify("X25519Kyber768Draft00", None, None)</code> — asserts <code>classification == "hybrid"</code>, <code>risk_score == "medium"</code> and migration to X25519MLKEM768.</p>
+<h3>Category 5 — quantum-safe (expected: classification = "quantum-safe")</h3>
+<p>1.26. Running <code>classify("AES-256-GCM", "block-cipher", "256")</code> — asserts <code>classification == "quantum-safe"</code> and <code>risk_score == "none"</code>.
+1.27. Running <code>classify("AES-128-GCM", "block-cipher", "128")</code> — asserts <code>classification == "quantum-safe"</code> and <code>risk_score == "none"</code>.
+1.28. Running <code>classify("SHA-256", "hash", "256")</code> — asserts <code>classification == "quantum-safe"</code> and <code>risk_score == "none"</code>.
+1.29. Running <code>classify("SHA-384", "hash", "384")</code> — asserts <code>classification == "quantum-safe"</code>.
+1.30. Running <code>classify("SHA-512", "hash", "512")</code> — asserts <code>classification == "quantum-safe"</code>.
+1.31. Running <code>classify("ChaCha20-Poly1305", "ae", None)</code> — asserts <code>classification == "quantum-safe"</code>.
+1.32. Running <code>classify("SHA-224", None, None)</code> and <code>classify("SEED-128-CBC", None, None)</code> — assert <code>classification == "quantum-safe"</code> and <code>risk_score == "low"</code>.</p>
 <h3>Category 6 — unknown (expected: classification = "unknown", risk_score = "high")</h3>
-<p>1.24. Running <code>classify("SuperQuantumAlgo9000", None, None)</code> — asserts <code>classification == "unknown"</code>.</p>
+<p>1.33. Running <code>classify("SuperQuantumAlgo9000", None, None)</code> — asserts <code>classification == "unknown"</code>.
+1.34. Running <code>classify("HMAC", "mac", None)</code> — asserts <code>classification == "unknown"</code> (hash function not given).
+1.35. Running <code>classify("UnlistedAlgorithm", primitive, None)</code> for the <code>signature</code>, <code>pke</code>, <code>key-agree</code> and <code>kem</code> primitives — asserts <code>classification == "unknown"</code> with primitive-specific guidance and references.</p>
 <p><em>Parent links:</em> <a href="SRS.html#SRS-011">SRS-011 Classify cryptographic algorithms in a CBOM by quantum risk</a></p>
 <p><em>Child links:</em> <a href="TRP.html#TRP-011">TRP-011 Test report for algorithm classification</a></p>
 <table>

@@ -2,11 +2,11 @@
 
 | Aspect | Supported | Note |
 |--------|-----------|------|
-| **Source languages (VECTOR-Code)** | Python, C, C++ | Java has no CodeQL queries — not supported |
+| **Source languages (VECTOR-Code)** | Python, C, C++ | Java is detected, but the image contains no Java queries — not supported |
 | **Network protocols (VECTOR-Network)** | TLS, SSH | No additional protocols planned at this stage |
-| **Deployment** | Docker Dev Container | Local install without Docker is not supported |
-| **Web interface** | Available | Flask-based browser UI; supports VECTOR-Code and VECTOR-Network scans with live output terminal; alternative to CLI |
-| **Output format** | CycloneDX 1.6 CBOM (JSON) | VECTOR-Code produces a unified CBOM per project (for repositories with code in multiple programming languages); VECTOR-Network produces one CBOM per scan |
+| **Deployment** | Docker: standalone container (`vector.sh`) or VS Code Dev Container | Local install without Docker is not supported (VECTOR-Score alone only needs Python and Poetry); CodeQL needs an x86_64 host |
+| **Web interface** | Available | Flask-based browser UI; VECTOR-Code (folder upload or GitHub URL) and VECTOR-Network scans with live output, stop button, automatic scoring, risk report, CBOM explorer and downloads; scan history is kept in memory only |
+| **Output format** | CycloneDX 1.6 CBOM (JSON) | VECTOR-Code produces one CBOM per project, combining all its languages; VECTOR-Network produces one CBOM per scan; VECTOR-Score adds an annotated CBOM and a Markdown risk report |
 | **Architecture** | Static code analysis (VECTOR-Code) + live network scanning (VECTOR-Network) + quantum risk scoring (VECTOR-Score) | Tools operate independently |
 | **Risk scoring** | 6 risk classifications: `quantum-vulnerable`, `classically-deprecated`, `non-hybrid`, `quantum-safe`, `hybrid`, `unknown` | Data-driven YAML catalog; covers NIST, BSI TR-02102, ANSSI |
 | **Risk scoring input** | Any CycloneDX 1.6 CBOM JSON | Compatible with VECTOR-Code and VECTOR-Network output |
@@ -48,10 +48,10 @@ The closest alternative is [CBOMkit](https://github.com/PQCA/cbomkit) (open-sour
 
 ### VECTOR-Network
 
-VECTOR-Network scans TLS endpoints with testssl.sh and SSH endpoints with ZGrab2. The uderlying scanners report what a server offers, but not as a cryptographic inventory, and no widely available tool converts their output to CBOM. VECTOR-Network's parsers fill this gap:
+VECTOR-Network scans TLS endpoints with testssl.sh and SSH endpoints with ZGrab2. The underlying scanners report what a server offers, but not as a cryptographic inventory, and no widely available tool converts their output to CBOM. VECTOR-Network's parsers fill this gap:
 
 - **Cipher names to algorithms**: testssl.sh and ZGrab2 report suite and algorithm names (e.g. TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384). VECTOR-Network turns each one into separate CBOM entries per algorithm (ECDHE, RSA, AES-256-GCM, SHA-384), with primitive, mode and key size.
-- **Hybrid key exchanges split**: the scanners report a hybrid as a single name (e.g. X25519MLKEM768, mlkem768x25519-sha256). VECTOR-Network splits apart its classical and post-quantum parts, enabling the independent scoring of each part.
+- **Hybrid key exchanges split**: the scanners report a hybrid as a single name (e.g. X25519MLKEM768, mlkem768x25519-sha256). VECTOR-Network records its classical and post-quantum parts as separate components linked to the hybrid, and VECTOR-Score rates the combination as `hybrid` instead of reporting the post-quantum part as a standalone algorithm.
 - **Ready for scoring**: the result is a CycloneDX 1.6 CBOM that VECTOR-Score can automatically rate, removing the need of manual interpretation of scanner output.
 
 ---
@@ -80,7 +80,7 @@ VECTOR-Code uses CodeQL to analyze and detect cryptographic API calls in source 
 | C++ | Supported | Yes (uses `cpp` query pack) |
 | Java | Not supported | No queries available — planned for a future release |
 
-Mixed-language projects are analyzed per language, i.e., one CodeQL database and one CBOM per language are created.
+Mixed-language projects are analyzed per language (one CodeQL database and one SARIF file per language), and the results are merged into a single CBOM (`crypto-combined-cbom.json`).
 
 ### Limitations
 
@@ -105,7 +105,7 @@ VECTOR-Network uses testssl.sh to enumerate all cipher suites, protocol versions
 | Key exchange (Kx) | ECDHE, ECDH, DHE, DH, RSA-KeyTransport, PSK, DHE-PSK, ECDHE-PSK, RSA-PSK, SRP, KRB5, GOST, CECPQ1 |
 | Authentication (Au) | RSA, ECDSA, DSA, GOST-94, GOST-2001, KRB5 |
 | Encryption (Enc) | AES (CBC/GCM/CCM/CCM-8), ChaCha20-Poly1305, 3DES-EDE, Camellia (CBC/GCM), SEED, IDEA, RC4, RC2, DES, ARIA (CBC/GCM), GOST-28147 |
-| MAC | SHA-1, SHA-256, SHA-384, MD5, GOST-28147-IMIT, GOST-94, GOST-R-34.11, Streebog-256 |
+| MAC | HMAC-SHA1, HMAC-SHA256, HMAC-SHA384, HMAC-MD5, GOST-28147-IMIT, GOST-94, GOST-R-34.11, Streebog-256 (AEAD suites have no separate MAC) |
 | Elliptic curves | NIST (P-160 to P-521), Brainpool, Montgomery (X25519, X448), SEC binary, GOST (GC256/GC512), SM2 |
 | DH groups | ffdhe2048 to ffdhe8192, custom groups (with bit size) |
 | Post-quantum KEMs | Standalone: ML-KEM-512/768/1024 — Hybrid (decomposed into EC + KEM): X25519Kyber768Draft00, SecP256r1MLKEM768, X25519MLKEM768, SecP384r1MLKEM1024 |
@@ -120,6 +120,8 @@ VECTOR-Network uses testssl.sh to enumerate all cipher suites, protocol versions
 - Requires the target to be reachable from the container; no proxy support.
 - No authentication — scanning targets that require client certificates is not supported.
 - testssl.sh path is fixed to the container environment.
+- Cipher suites missing from `tls-mapping/cipher-mapping.txt` are left out of the CBOM (a warning is printed).
+- Timeout: 600 seconds by default, configurable with `VECTOR_TESTSSL_TIMEOUT` in the Dev Container.
 
 ---
 

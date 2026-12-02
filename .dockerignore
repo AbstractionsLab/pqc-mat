@@ -176,6 +176,8 @@ VECTOR-Network/*_cbom.json
 # Not needed inside the images (the dev container bind-mounts the workspace)
 .git
 .github
+.claude
+CLAUDE.md
 .gitlab
 .devcontainer
 .vscode

@@ -2,36 +2,380 @@
 #
 # Each entry classifies one or more cryptographic algorithms by their quantum risk posture.
 # Fields:
-#   name_patterns     : list of exact algorithm names or Python regex patterns
-#   primitive_types   : list of CBOM primitive types this entry applies to (optional fallback)
-#   min_key_bits      : minimum parameterSetIdentifier value (int) for this rule to apply (optional)
-#   max_key_bits      : maximum parameterSetIdentifier value (int) for this rule to apply (optional)
-#   risk_classification: one of quantum-vulnerable | non-hybrid | classically-deprecated |
-#                        quantum-safe | hybrid | unknown
-#   risk_score        : high | medium | low | none
-#   rationale         : short human-readable explanation
+#   name_patterns        : list of exact algorithm names or Python regex patterns (full match,
+#                          case-insensitive)
+#   primitive_types      : CycloneDX CBOM primitive values (e.g. pke, signature, key-agree, kem,
+#                          block-cipher, ae, hash, mac, xof). Only used by fallback entries, i.e.
+#                          entries with empty name_patterns (see matching order below); on other
+#                          entries it is informative only.
+#   min_key_bits         : minimum parameterSetIdentifier value (int) for this rule to apply (optional)
+#   max_key_bits         : maximum parameterSetIdentifier value (int) for this rule to apply (optional)
+#                          An entry with min_key_bits/max_key_bits only matches when the component has
+#                          a numeric parameterSetIdentifier inside the bounds.
+#   risk_classification  : one of
+#                            quantum-vulnerable     — broken by Shor's algorithm on a CRQC
+#                            classically-deprecated — broken, retired or being retired for classical reasons
+#                            non-hybrid             — post-quantum algorithm used standalone
+#                            hybrid                 — classical + post-quantum combination
+#                            quantum-safe           — adequate margin against classical and quantum attacks
+#                            unknown                — needs manual review
+#   risk_score           : high | medium | low | none
+#   rationale            : short human-readable explanation
 #   recommended_migration: recommended replacement algorithm string
-#   references        : list of normative reference strings
+#   references           : list of normative reference strings
 #
-# Matching order applied by algorithm_classifier.py:
+# Matching order applied by algorithm_classifier.py (within each pass, the first entry in file
+# order wins, so more specific entries must come before more general ones):
 #   1. Exact name match (case-insensitive)
-#   2. Regex pattern match on name
-#   3. Primitive-type fallback (matches any algorithm with that primitive)
+#   2. Regex full match on name (case-insensitive)
+#   3. Primitive-type fallback: entries with empty name_patterns whose primitive_types contain
+#      the component's primitive
 #   4. unknown
+#
+# Wording on Grover's algorithm used throughout: Grover gives at most a quadratic speed-up in the
+# number of queries for exhaustive search, but its sequential nature, circuit-depth limits and
+# poor parallelisation make a real attack far more expensive than 2^(n/2) operations. NIST uses
+# AES-128 key search as the benchmark for its lowest post-quantum security category (Category 1)
+# and continues to approve AES-128.
 
 entries:
+
+  # ── Classically deprecated: listed first so they take precedence over generic patterns ──────
+
+  - name_patterns:
+      - "^RSA(-KeyTransport|-PSK|-OAEP|-PKCS1v15)?-(384|512|768|1024|1536)$"
+      - "^(DH|DHE|DHE-PSK|DH-custom|DH-group)-(512|768|1024|1536)$"
+    risk_classification: classically-deprecated
+    risk_score: high
+    rationale: >
+      RSA and finite-field Diffie-Hellman keys shorter than 2048 bits provide less than 112-bit
+      classical security and are disallowed by NIST. 512- and 768-bit keys, as used by EXPORT
+      cipher suites, are practically breakable (FREAK, Logjam).
+    recommended_migration: "RSA or DH with at least 3072 bits now; ML-KEM-768 / ML-DSA-65 for the PQC transition"
+    references:
+      - "NIST SP 800-131A Rev.2 (2019) — RSA and DH keys below 2048 bits disallowed"
+      - "BSI TR-02102-1 v2026-01 — at least 3000 bits recommended for RSA and DH"
+
+  - name_patterns:
+      - "^RSA(-KeyTransport|-PSK|-OAEP|-PKCS1v15)?(-\\d+)?$"
+      - "^(DH|DHE|DHE-PSK|DH-custom|DH-group)(-\\d+)?$"
+    max_key_bits: 2047
+    risk_classification: classically-deprecated
+    risk_score: high
+    rationale: >
+      The key size reported for this RSA or finite-field Diffie-Hellman key is below 2048 bits,
+      which provides less than 112-bit classical security and is disallowed by NIST.
+    recommended_migration: "RSA or DH with at least 3072 bits now; ML-KEM-768 / ML-DSA-65 for the PQC transition"
+    references:
+      - "NIST SP 800-131A Rev.2 (2019) — RSA and DH keys below 2048 bits disallowed"
+      - "BSI TR-02102-1 v2026-01 — at least 3000 bits recommended for RSA and DH"
+
+  - name_patterns:
+      - "^RSA-KeyTransport(-\\d+)?$"
+      - "^RSA-PSK(-\\d+)?$"
+      - "^RSAES-PKCS1-v1_5$"
+    risk_classification: classically-deprecated
+    risk_score: high
+    rationale: >
+      RSA key transport with PKCS#1 v1.5 padding, as used by TLS static-RSA and RSA_PSK key
+      exchange, has been disallowed by NIST since the end of 2023 and is exposed to padding-oracle
+      attacks (Bleichenbacher, ROBOT). It offers no forward secrecy, and RSA is also broken by
+      Shor's algorithm on a CRQC.
+    recommended_migration: "ECDHE now, X25519MLKEM768 (hybrid) for the PQC transition; in TLS 1.3 static RSA is no longer available"
+    references:
+      - "NIST SP 800-131A Rev.2 (2019) — RSA PKCS#1 v1.5 key transport disallowed after 2023"
+      - "NIST IR 8547 (2026) — RSA key establishment deprecated after 2030, disallowed after 2035"
+      - "RFC 9325 (2022) — BCP 195: cipher suites without forward secrecy not recommended"
+
+  - name_patterns:
+      - "^(?!RSA\\b)[A-Za-z0-9]+(-[A-Za-z0-9]+)*-ECB$"
+    risk_classification: classically-deprecated
+    risk_score: high
+    rationale: >
+      Electronic Codebook (ECB) mode encrypts identical plaintext blocks to identical ciphertext
+      blocks, so patterns in the data remain visible. It provides no semantic security, whatever
+      the underlying block cipher.
+    recommended_migration: "AES-256-GCM or ChaCha20-Poly1305"
+    references:
+      - "NIST SP 800-38A (2001) — ECB mode leaks plaintext patterns"
+      - "NIST SP 800-131A Rev.3 (initial public draft, 2024) — ECB proposed to be disallowed for confidentiality"
+      - "CWE-327 — Use of a broken or risky cryptographic algorithm"
+
+  - name_patterns:
+      - "^ssh-(rsa|dss)(-cert-v01@openssh\\.com)?$"
+      - "^diffie-hellman-group1-sha1$"
+      - "^diffie-hellman-group-exchange-sha1$"
+    risk_classification: classically-deprecated
+    risk_score: high
+    rationale: >
+      These SSH algorithms rely on SHA-1 (ssh-rsa signatures, ssh-dss, and the SHA-1 key exchange
+      hash) or on 1024-bit finite-field Diffie-Hellman (diffie-hellman-group1-sha1). SHA-1 is
+      vulnerable to chosen-prefix collisions, ssh-dss is limited to 1024-bit DSA keys, and 1024-bit
+      DH provides less than 112-bit classical security. OpenSSH disables ssh-rsa and
+      diffie-hellman-group1-sha1 by default and has removed DSA support.
+    recommended_migration: "rsa-sha2-256/512 or ssh-ed25519 host keys; mlkem768x25519-sha256 or sntrup761x25519-sha512 key exchange"
+    references:
+      - "RFC 8332 (2018) — RSA keys with SHA-256 and SHA-512 in SSH"
+      - "RFC 9142 (2022) — diffie-hellman-group1-sha1 and diffie-hellman-group-exchange-sha1 SHOULD NOT be used"
+
+  - name_patterns:
+      - "^diffie-hellman-group14-sha1$"
+    risk_classification: classically-deprecated
+    risk_score: medium
+    rationale: >
+      SSH key exchange with the 2048-bit MODP group 14 and a SHA-1 exchange hash. The group size
+      is still acceptable classically, but SHA-1 is being retired: RFC 9142 downgrades this method
+      to MAY and OpenSSH no longer offers it by default. Finite-field DH is also broken by Shor's
+      algorithm on a CRQC.
+    recommended_migration: "mlkem768x25519-sha256 or sntrup761x25519-sha512; diffie-hellman-group14-sha256 as a classical minimum"
+    references:
+      - "RFC 9142 (2022) — diffie-hellman-group14-sha1 MAY be implemented; group14-sha256 MUST"
+
+  - name_patterns:
+      - "^DSA(-\\d+)?$"
+      - "^DSS$"
+      - "^DSA[+-]SHA(224|256|384|512)$"
+    primitive_types: [signature]
+    risk_classification: classically-deprecated
+    risk_score: high
+    rationale: >
+      DSA is no longer approved for generating signatures since FIPS 186-5 (2023); it may only be
+      used to verify existing signatures. It relies on the discrete logarithm problem in finite
+      fields and is also broken by Shor's algorithm on a CRQC.
+    recommended_migration: "ML-DSA-65 (NIST FIPS 204); ECDSA or EdDSA only as a short-term classical replacement"
+    references:
+      - "NIST FIPS 186-5 (2023) — DSA approved for signature verification only"
+      - "NIST IR 8547 (2026) — quantum-vulnerable signatures deprecated after 2030, disallowed after 2035"
+
+  - name_patterns:
+      - "^hmac-md5(-96)?(-etm@openssh\\.com)?$"
+    primitive_types: [mac]
+    risk_classification: classically-deprecated
+    risk_score: high
+    rationale: >
+      HMAC-MD5 has never been approved by NIST and is not recommended by BSI. MD5 is broken for
+      collision resistance; while HMAC does not depend directly on collision resistance, MD5 offers
+      no security margin and should not be used in new or existing protocols.
+    recommended_migration: "HMAC-SHA-256 or HMAC-SHA-384; in SSH, hmac-sha2-256-etm@openssh.com or hmac-sha2-512-etm@openssh.com"
+    references:
+      - "NIST FIPS 198-1 (2008) — HMAC is approved only with approved hash functions (SHA-1, SHA-2, SHA-3)"
+      - "RFC 6151 (2011) — security considerations for MD5 and HMAC-MD5"
+
+  - name_patterns:
+      - "^HMAC-SHA-?1$"
+      - "^hmac-sha1(-96)?(-etm@openssh\\.com)?$"
+    primitive_types: [mac]
+    risk_classification: classically-deprecated
+    risk_score: medium
+    rationale: >
+      HMAC-SHA1 remains secure as a MAC today: HMAC does not rely on the collision resistance of
+      the hash, and NIST still accepts HMAC-SHA1. It is rated medium because SHA-1 is being retired
+      altogether: NIST plans to phase out SHA-1 by 31 December 2030, and the SP 800-131A Rev.3
+      draft disallows it after 2030, including in HMAC.
+    recommended_migration: "HMAC-SHA-256 or HMAC-SHA-384; in SSH, hmac-sha2-256-etm@openssh.com or hmac-sha2-512-etm@openssh.com"
+    references:
+      - "NIST SP 800-131A Rev.2 (2019) — HMAC-SHA-1 acceptable"
+      - "NIST (December 2022) — SHA-1 to be phased out by 31 December 2030"
+      - "NIST SP 800-131A Rev.3 (initial public draft, 2024) — SHA-1 disallowed after 2030, including HMAC"
+
+  - name_patterns:
+      - "^(RC4|ARC-?4)(-\\d+)?$"
+      - "^arcfour(128|256)?$"
+    primitive_types: [stream-cipher]
+    risk_classification: classically-deprecated
+    risk_score: high
+    rationale: >
+      RC4 has multiple known practical attacks (statistical biases, Fluhrer-Mantin-Shamir,
+      RC4NOMORE). It has been prohibited in TLS since RFC 7465 (2015) and is disallowed by
+      all major standards bodies.
+    recommended_migration: "AES-256-GCM or ChaCha20-Poly1305"
+    references:
+      - "RFC 7465 (2015) — RC4 prohibited in TLS"
+      - "RFC 8758 (2020) — RC4 (arcfour) deprecated in SSH"
+      - "BSI TR-02102-1 v2026-01 — RC4 not recommended"
+
+  - name_patterns:
+      - "^3DES(-EDE)?(-\\d+)?(-CBC|-CFB|-CTR|-OFB)?$"
+      - "^TRIPLEDES(-EDE)?(-CBC|-CFB|-CTR|-OFB)?$"
+      - "^TDEA(-\\w+)?$"
+      - "^DES-EDE3?(-CBC|-CFB|-OFB)?$"
+      - "^DES-CBC3$"
+    primitive_types: [block-cipher]
+    risk_classification: classically-deprecated
+    risk_score: high
+    rationale: >
+      Triple DES has a 64-bit block, which makes long sessions vulnerable to birthday attacks
+      (Sweet32). Three-key 3DES provides about 112-bit classical security because of
+      meet-in-the-middle attacks, and two-key 3DES about 80 bits. NIST disallowed 3DES for
+      encryption after 2023; it may only be used to decrypt legacy data.
+    recommended_migration: "AES-256-GCM (NIST FIPS 197)"
+    references:
+      - "NIST SP 800-131A Rev.2 (2019) — 3DES encryption disallowed after 2023"
+      - "CVE-2016-2183 (Sweet32) — 64-bit block ciphers vulnerable to birthday attacks"
+      - "BSI TR-02102-1 v2026-01 — 3DES not recommended"
+
+  - name_patterns:
+      - "^DES(-\\d+)?(-CBC|-CFB|-OFB)?$"
+    primitive_types: [block-cipher]
+    risk_classification: classically-deprecated
+    risk_score: high
+    rationale: >
+      DES uses a 56-bit key, exhaustively broken by brute force since the 1990s (Deep
+      Crack, 1998). Its standard (FIPS 46-3) was withdrawn by NIST in 2005.
+    recommended_migration: "AES-256-GCM (NIST FIPS 197)"
+    references:
+      - "NIST SP 800-131A Rev.2 (2019) — DES disallowed"
+      - "BSI TR-02102-1 v2026-01 — DES not recommended"
+
+  - name_patterns:
+      - "^MD-?5$"
+      - "^RSA\\+MD5$"
+      - "^MD5-RSA$"
+      - "^md5WithRSAEncryption$"
+    primitive_types: [hash]
+    risk_classification: classically-deprecated
+    risk_score: high
+    rationale: >
+      MD5 is broken for collision resistance (Wang & Yu, 2005) and practical chosen-prefix
+      collisions exist. It is not approved by NIST or recommended by BSI for any cryptographic purpose.
+    recommended_migration: "SHA-256 (NIST FIPS 180-4)"
+    references:
+      - "RFC 6151 (2011) — updated security considerations for MD5"
+      - "BSI TR-02102-1 v2026-01 — MD5 not recommended"
+
+  - name_patterns:
+      - "^RC2(-\\d+)?(-CBC)?$"
+    primitive_types: [block-cipher]
+    risk_classification: classically-deprecated
+    risk_score: high
+    rationale: >
+      RC2 is a legacy 64-bit block cipher with a variable-length key; it has known
+      related-key attacks and was never approved by NIST or recommended by BSI.
+    recommended_migration: "AES-256-GCM (NIST FIPS 197)"
+    references:
+      - "RFC 2268 (1998) — RC2 specification"
+      - "NIST SP 800-131A Rev.2 (2019) — only AES and 3DES are approved block ciphers"
+
+  - name_patterns:
+      - "^IDEA(-\\d+)?(-CBC)?$"
+    primitive_types: [block-cipher]
+    risk_classification: classically-deprecated
+    risk_score: high
+    rationale: >
+      IDEA uses a 128-bit key but a 64-bit block size, making it susceptible to birthday
+      attacks in long sessions (Sweet32). It is no longer recommended by any major authority.
+    recommended_migration: "AES-256-GCM (NIST FIPS 197)"
+    references:
+      - "CVE-2016-2183 (Sweet32) — 64-bit block ciphers vulnerable to birthday attacks"
+      - "BSI TR-02102-1 v2026-01 — IDEA not among the recommended block ciphers"
+
+  - name_patterns:
+      - "^(Blowfish|BF)(-\\d+)?(-CBC|-CFB|-OFB)?$"
+      - "^CAST5?(-\\d+)?(-CBC|-CFB|-OFB)?$"
+      - "^CAST-128(-CBC|-CFB|-OFB)?$"
+      - "^cast128-cbc$"
+    primitive_types: [block-cipher]
+    risk_classification: classically-deprecated
+    risk_score: high
+    rationale: >
+      Blowfish and CAST5 (CAST-128) have a 64-bit block size, making them susceptible to birthday
+      attacks in long sessions (Sweet32). Neither is approved by NIST or recommended by BSI.
+    recommended_migration: "AES-256-GCM or ChaCha20-Poly1305"
+    references:
+      - "CVE-2016-6329 (Sweet32) — 64-bit block ciphers vulnerable to birthday attacks"
+      - "RFC 8758 (2020) — blowfish-cbc and cast128-cbc deprecated in SSH"
+
+  - name_patterns:
+      - "^GOST-28147(-[\\w-]+)?$"
+      - "^GOST-?89$"
+    risk_classification: classically-deprecated
+    risk_score: high
+    rationale: >
+      GOST 28147-89 is a Russian 64-bit block cipher; GOST-28147-IMIT is the MAC built on it.
+      The 64-bit block makes long sessions susceptible to birthday attacks (Sweet32), and the
+      cipher is not approved by NIST or recommended by BSI. Russia has replaced it with the
+      GOST R 34.12-2015 ciphers (Magma, Kuznyechik).
+    recommended_migration: "AES-256-GCM or ChaCha20-Poly1305 (Kuznyechik where Russian standards are mandatory)"
+    references:
+      - "RFC 5830 (2010) — GOST 28147-89 specification"
+      - "CVE-2016-2183 (Sweet32) — 64-bit block ciphers vulnerable to birthday attacks"
+
+  - name_patterns:
+      - "^GOST-94$"
+      - "^GOST-R-34\\.11(-94)?$"
+      - "^GOST-R-34\\.10-94$"
+    risk_classification: classically-deprecated
+    risk_score: high
+    rationale: >
+      GOST-94 denotes the Russian GOST R 34.10-94 signature scheme or the GOST R 34.11-94 hash.
+      Both have been superseded in Russia (by GOST R 34.10-2001/2012 and Streebog, GOST R
+      34.11-2012). The 34.10-94 signature relies on the finite-field discrete logarithm problem
+      and is also broken by Shor's algorithm on a CRQC.
+    recommended_migration: "ML-DSA-65 (NIST FIPS 204) for signatures; SHA-256 or SHA3-256 for hashing (Streebog where Russian standards are mandatory)"
+    references:
+      - "RFC 5832 (2010) — GOST R 34.10-2001 (supersedes GOST R 34.10-94)"
+      - "RFC 6986 (2013) — GOST R 34.11-2012 (Streebog, supersedes GOST R 34.11-94)"
+
+  - name_patterns:
+      - "^NULL(-\\w+)?$"
+      - "^eNULL$"
+      - "^aNULL$"
+    risk_classification: classically-deprecated
+    risk_score: high
+    rationale: >
+      NULL (eNULL) cipher suites provide no encryption, so data is sent in plaintext. Anonymous
+      (aNULL) cipher suites provide no authentication and are open to man-in-the-middle attacks.
+      Neither may be used in production.
+    recommended_migration: "Any authenticated encryption algorithm (e.g., AES-256-GCM) with an authenticated key exchange"
+    references:
+      - "RFC 9325 (2022) — BCP 195: implementations MUST NOT negotiate NULL encryption cipher suites"
+
+  - name_patterns:
+      - "^EXPORT[\\w-]*$"
+      - "^EXP1024-[\\w-]+$"
+      - "^EXP-[\\w-]+$"
+    risk_classification: classically-deprecated
+    risk_score: high
+    rationale: >
+      EXPORT cipher suites were intentionally weakened (40-bit or 56-bit keys, 512-bit RSA/DH) for
+      US export regulations. They are trivially broken (FREAK, Logjam) and prohibited in all modern
+      standards.
+    recommended_migration: "AES-256-GCM (NIST FIPS 197)"
+    references:
+      - "RFC 4346 (2006) — TLS 1.1: export cipher suites MUST NOT be negotiated"
+      - "RFC 9325 (2022) — BCP 195: export-level encryption MUST NOT be negotiated"
+
+  - name_patterns:
+      - "^SHA-?1(-\\d+)?$"
+      - "^(RSA|ECDSA|DSA)\\+SHA1$"
+      - "^(SHA1-RSA|ECDSA-SHA1|DSA-SHA1)$"
+      - "^sha1WithRSAEncryption$"
+      - "^ecdsa-with-SHA1$"
+      - "^dsaWithSHA1$"
+    primitive_types: [hash]
+    risk_classification: classically-deprecated
+    risk_score: high
+    rationale: >
+      SHA-1 has practical collision attacks (SHAttered, 2017) and chosen-prefix collisions
+      (SHA-1 is a Shambles, 2020). NIST disallows SHA-1 for generating digital signatures and plans
+      to phase it out entirely by 31 December 2030.
+    recommended_migration: "SHA-256 or SHA-384 (NIST FIPS 180-4)"
+    references:
+      - "NIST SP 800-131A Rev.2 (2019) — SHA-1 disallowed for digital signature generation"
+      - "NIST (December 2022) — SHA-1 to be phased out by 31 December 2030"
+      - "BSI TR-02102-1 v2026-01 — SHA-1 not recommended"
 
   # ── Quantum-vulnerable: asymmetric algorithms broken by Shor's algorithm ──────────────────
 
   - name_patterns:
-      - "^RSA(-KeyTransport|-PSK|-OAEP|-PKCS1v15)?(-\\d+)?$"
-      - "RSA-KeyTransport"
-      - "RSA-PSK"
+      - "^RSA(-OAEP|-PKCS1v15)?(-\\d+)?$"
+      - "^RSA-ECB$"
       - "^RSA\\+SHA(224|256|384|512)$"
       - "^RSA-PSS-RSAE\\+SHA(256|384|512)$"
       - "^RSA-PSS\\+SHA(256|384|512)$"
       - "^SHA(224|256|384|512)-RSA$"
-      - "^SHA(256|384|512)WithRSAEncryption$"
+      - "^SHA(224|256|384|512)WithRSAEncryption$"
+      - "^RSASSA-PKCS1-v1_5$"
     primitive_types: [pke, signature]
     risk_classification: quantum-vulnerable
     risk_score: high
@@ -41,8 +385,8 @@ entries:
       computer (CRQC), rendering all RSA key sizes insecure.
     recommended_migration: "ML-KEM-768 (NIST FIPS 203) for key encapsulation; ML-DSA-65 (NIST FIPS 204) for signatures"
     references:
-      - "NIST SP 800-131A Rev.2 (2019) — RSA disallowed for key transport after 2030"
-      - "BSI TR-02102-1 v2024-01 — RSA listed as quantum-vulnerable"
+      - "NIST IR 8547 (2026) — RSA deprecated after 2030 and disallowed after 2035"
+      - "BSI TR-02102-1 v2026-01 — transition to post-quantum key agreement recommended"
       - "ANSSI — Guide de selection d'algorithmes cryptographiques (2021)"
 
   - name_patterns:
@@ -57,69 +401,82 @@ entries:
       relies on integer factorisation — broken by Shor's algorithm on a CRQC. The padding scheme does not affect quantum vulnerability.
     recommended_migration: "ML-DSA-65 (NIST FIPS 204) or SLH-DSA (NIST FIPS 205)"
     references:
-      - "NIST SP 800-131A Rev.2 (2019) — RSA not quantum-safe"
-      - "BSI TR-02102-1 v2024-01 — RSA listed as quantum-vulnerable"
+      - "NIST IR 8547 (2026) — RSA signatures deprecated after 2030 and disallowed after 2035"
 
   - name_patterns:
       - "^ECDH(E)?(-\\d+)?$"
       - "^ECDH(/RSA|/ECDSA)?$"
-      - "ECDHE-256"
-      - "ECDHE-384"
-      - "ECDHE-521"
+      - "^ECDHE-PSK(-\\d+)?$"
       - "^curve25519-sha256(@libssh\\.org)?$"
+      - "^curve448-sha512$"
       - "^ecdh-sha2-nistp(256|384|521)$"
-    primitive_types: [key-agree, ecc]
+    primitive_types: [key-agree]
     risk_classification: quantum-vulnerable
     risk_score: high
     rationale: >
       ECDH and ECDHE rely on the elliptic curve discrete logarithm problem (ECDLP).
       Shor's algorithm (extended to elliptic curves) solves ECDLP in polynomial time
       on a CRQC. The curve size does not provide quantum resistance.
-    recommended_migration: "ML-KEM-768 (NIST FIPS 203) or X25519MLKEM768 (hybrid)"
+    recommended_migration: "X25519MLKEM768 (hybrid); mlkem768x25519-sha256 in SSH"
     references:
-      - "NIST SP 800-186 (2023) — classical EC key agreement not quantum-safe"
-      - "BSI TR-02102-1 v2024-01 — ECDH listed as quantum-vulnerable"
+      - "NIST IR 8547 (2026) — ECDH deprecated after 2030 and disallowed after 2035"
+      - "BSI TR-02102-1 v2026-01 — hybrid post-quantum key agreement recommended"
       - "ANSSI — Guide de selection d'algorithmes cryptographiques (2021)"
 
   - name_patterns:
       - "^DH(E)?(-\\d+)?$"
       - "^DH(/RSA|/DSS)?$"
-      - "^DHE-PSK$"
+      - "^DHE-PSK(-\\d+)?$"
       - "^ffdhe\\d+$"
       - "^DH-group-\\d+$"
       - "^DH-custom-\\d+$"
       - "^diffie-hellman-group\\d+-sha(1|256|512)$"
-      - "^diffie-hellman-group-exchange-sha(1|256)$"
+      - "^diffie-hellman-group-exchange-sha256$"
       - "^DH-group-dynamic$"
-    primitive_types: [dh]
+    primitive_types: [key-agree]
     risk_classification: quantum-vulnerable
     risk_score: high
     rationale: >
       Finite-field Diffie-Hellman relies on the discrete logarithm problem (DLP).
       Shor's algorithm solves DLP in polynomial time on a CRQC, regardless of group size.
-    recommended_migration: "ML-KEM-768 (NIST FIPS 203)"
+    recommended_migration: "X25519MLKEM768 (hybrid); mlkem768x25519-sha256 in SSH"
     references:
-      - "NIST SP 800-131A Rev.2 (2019) — DH key agreement not quantum-safe"
-      - "BSI TR-02102-1 v2024-01 — DH listed as quantum-vulnerable"
+      - "NIST IR 8547 (2026) — finite-field DH deprecated after 2030 and disallowed after 2035"
+      - "BSI TR-02102-1 v2026-01 — hybrid post-quantum key agreement recommended"
 
   - name_patterns:
-      - "^ssh-rsa$"
-      - "^rsa-sha2-(256|512)$"
+      - "^SRP(-\\d+)?$"
+    primitive_types: [key-agree]
+    risk_classification: quantum-vulnerable
+    risk_score: high
+    rationale: >
+      SRP (Secure Remote Password) is a password-authenticated key exchange based on the
+      finite-field discrete logarithm problem, which Shor's algorithm solves on a CRQC. SRP
+      cipher suites are not available in TLS 1.3.
+    recommended_migration: "TLS 1.3 with X25519MLKEM768 and certificate- or PSK-based authentication"
+    references:
+      - "RFC 5054 (2007) — SRP for TLS authentication"
+      - "NIST IR 8547 (2026) — finite-field DH deprecated after 2030 and disallowed after 2035"
+
+  - name_patterns:
+      - "^rsa-sha2-(256|512)(-cert-v01@openssh\\.com)?$"
     primitive_types: [signature]
     risk_classification: quantum-vulnerable
     risk_score: high
     rationale: >
       SSH host key algorithms based on RSA. Integer factorisation is broken by Shor's
       algorithm on a CRQC regardless of key size.
-    recommended_migration: "Migrate to ssh-ed25519; plan for PQC host key when standardised"
+    recommended_migration: "ssh-ed25519 for now; post-quantum host keys (ML-DSA) once standardised for SSH"
     references:
-      - "NIST SP 800-131A Rev.2 (2019) — RSA not quantum-safe"
-      - "BSI TR-02102-1 v2024-01"
+      - "RFC 8332 (2018) — RSA keys with SHA-256 and SHA-512 in SSH"
+      - "NIST IR 8547 (2026) — RSA signatures deprecated after 2030 and disallowed after 2035"
 
   - name_patterns:
       - "^ssh-ed25519(-cert-v01@openssh\\.com)?$"
       - "^ssh-ed448$"
-      - "^ecdsa-sha2-nistp(256|384|521)$"
+      - "^ecdsa-sha2-nistp(256|384|521)(-cert-v01@openssh\\.com)?$"
+      - "^sk-ssh-ed25519(-cert-v01)?@openssh\\.com$"
+      - "^sk-ecdsa-sha2-nistp256(-cert-v01)?@openssh\\.com$"
     primitive_types: [signature]
     risk_classification: quantum-vulnerable
     risk_score: high
@@ -128,10 +485,14 @@ entries:
       Shor's algorithm on a CRQC.
     recommended_migration: "Plan for ML-DSA (NIST FIPS 204) when SSH PQC host key extensions are standardised"
     references:
-      - "BSI TR-02102-1 v2024-01 — EdDSA and ECDSA listed as quantum-vulnerable"
+      - "NIST IR 8547 (2026) — ECDSA and EdDSA deprecated after 2030 and disallowed after 2035"
 
   - name_patterns:
       - "^ECDSA(-\\d+)?$"
+      - "^EC-\\d+$"
+      - "^ECDSA\\+SHA(224|256|384|512)$"
+      - "^ECDSA-SHA(224|256|384|512)$"
+      - "^ecdsa-with-SHA(224|256|384|512)$"
     primitive_types: [signature]
     risk_classification: quantum-vulnerable
     risk_score: high
@@ -140,26 +501,11 @@ entries:
       breaks ECDSA on a CRQC regardless of curve size.
     recommended_migration: "ML-DSA-65 (NIST FIPS 204) or SLH-DSA (NIST FIPS 205)"
     references:
-      - "NIST FIPS 186-5 (2023) — ECDSA remains classical; PQC transition recommended"
-      - "BSI TR-02102-1 v2024-01 — ECDSA listed as quantum-vulnerable"
-
-  - name_patterns:
-      - "^DSA(-\\d+)?$"
-      - "^DSS$"
-    primitive_types: [signature]
-    risk_classification: quantum-vulnerable
-    risk_score: high
-    rationale: >
-      DSA relies on the discrete logarithm problem in finite fields, broken by Shor's
-      algorithm on a CRQC.
-    recommended_migration: "ML-DSA-65 (NIST FIPS 204)"
-    references:
-      - "NIST SP 800-131A Rev.2 (2019) — DSA not quantum-safe"
-      - "BSI TR-02102-1 v2024-01 — DSA listed as quantum-vulnerable"
+      - "NIST FIPS 186-5 (2023) — ECDSA specification"
+      - "NIST IR 8547 (2026) — ECDSA deprecated after 2030 and disallowed after 2035"
 
   - name_patterns:
       - "^Ed(DSA|25519|448)(-\\d+)?$"
-      - "^EdDSA$"
     primitive_types: [signature]
     risk_classification: quantum-vulnerable
     risk_score: high
@@ -169,363 +515,415 @@ entries:
       on a CRQC.
     recommended_migration: "ML-DSA-44 (NIST FIPS 204) for equivalent security level"
     references:
-      - "BSI TR-02102-1 v2024-01 — EdDSA listed as quantum-vulnerable"
-      - "ANSSI — Guide de selection d'algorithmes cryptographiques (2021)"
+      - "NIST FIPS 186-5 (2023) — EdDSA specification"
+      - "NIST IR 8547 (2026) — EdDSA deprecated after 2030 and disallowed after 2035"
 
   - name_patterns:
       - "^(X25519|X448)$"
-    primitive_types: [key-agree, ecc]
+    primitive_types: [key-agree]
     risk_classification: quantum-vulnerable
     risk_score: high
     rationale: >
       X25519 and X448 are Diffie-Hellman functions over elliptic curves (Curve25519,
       Curve448). They are broken by Shor's algorithm on a CRQC.
-    recommended_migration: "X25519MLKEM768 (hybrid) or ML-KEM-768 (NIST FIPS 203)"
+    recommended_migration: "X25519MLKEM768 (hybrid)"
     references:
-      - "BSI TR-02102-1 v2024-01 — X25519/X448 listed as quantum-vulnerable"
-      - "NIST SP 800-186 (2023)"
+      - "NIST SP 800-186 (2023) — Curve25519 and Curve448 specification"
+      - "NIST IR 8547 (2026) — ECDH deprecated after 2030 and disallowed after 2035"
 
   - name_patterns:
       - "^nistp(256|384|521)$"
       - "^secp(256|384|521)r1$"
       - "^prime256v1$"
-    primitive_types: [ecc, key-agree, signature]
+      - "^P-(256|384|521)$"
+    primitive_types: [key-agree, signature]
     risk_classification: quantum-vulnerable
     risk_score: high
     rationale: >
       NIST P-curves (P-256, P-384, P-521) are elliptic curves used for ECDH and ECDSA.
       They rely on the elliptic curve discrete logarithm problem, which is broken by
       Shor's algorithm on a CRQC.
-    recommended_migration: "ML-KEM-768 (NIST FIPS 203) for key agreement; ML-DSA-65 (NIST FIPS 204) for signatures"
+    recommended_migration: "X25519MLKEM768 or SecP384r1MLKEM1024 (hybrid) for key agreement; ML-DSA-65 (NIST FIPS 204) for signatures"
     references:
-      - "BSI TR-02102-1 v2024-01 — NIST P-curves listed as quantum-vulnerable"
-      - "NIST SP 800-186 (2023)"
-
-  # ── Classically deprecated: broken or disallowed by classical cryptanalysis ───────────────
+      - "NIST SP 800-186 (2023) — NIST P-curve specification"
+      - "NIST IR 8547 (2026) — ECDH and ECDSA deprecated after 2030 and disallowed after 2035"
 
   - name_patterns:
-      - "^HMAC-SHA-?1$"
-      - "^hmac-sha1(-96)?$"
-    primitive_types: [mac]
-    risk_classification: classically-deprecated
+      - "^brainpoolP\\d+(r1|t1)$"
+      - "^secp256k1$"
+    primitive_types: [key-agree, signature]
+    risk_classification: quantum-vulnerable
     risk_score: high
     rationale: >
-      HMAC-SHA1 is built on SHA-1, which is deprecated after practical collision attacks
-      (SHAttered, 2017). HMAC-SHA1 is no longer recommended for new designs and is being
-      phased out of protocols such as TLS and SSH.
-    recommended_migration: "HMAC-SHA-256 or HMAC-SHA-384"
+      Brainpool curves (recommended by BSI) and secp256k1 (used by Bitcoin and Ethereum) are
+      elliptic curves used for ECDH and ECDSA. They rely on the elliptic curve discrete logarithm
+      problem, which is broken by Shor's algorithm on a CRQC.
+    recommended_migration: "Hybrid ML-KEM key agreement (e.g. X25519MLKEM768) and ML-DSA-65 (NIST FIPS 204) signatures"
     references:
-      - "NIST SP 800-131A Rev.2 (2019) — HMAC with SHA-1 not recommended"
-      - "BSI TR-02102-1 v2024-01"
+      - "RFC 5639 (2010) — Brainpool elliptic curves"
+      - "SEC 2 v2 (2010) — secp256k1"
+      - "BSI TR-02102-1 v2026-01 — transition to post-quantum mechanisms recommended"
 
   - name_patterns:
-      - "^hmac-md5(-96)?$"
-    primitive_types: [mac]
-    risk_classification: classically-deprecated
+      - "^GOST$"
+      - "^GOST-2001$"
+      - "^GOST-(R-34\\.10-)?2012(-\\d+)?$"
+      - "^GOST-R-34\\.10-2001$"
+      - "^SM2$"
+    primitive_types: [key-agree, signature]
+    risk_classification: quantum-vulnerable
     risk_score: high
     rationale: >
-      SSH MAC algorithms using MD5. MD5 is broken for collision resistance and is
-      disallowed for all cryptographic purposes.
-    recommended_migration: "hmac-sha2-256 or hmac-sha2-512; prefer ETM variants"
+      Russian GOST R 34.10-2001/2012 (signatures and VKO key agreement) and Chinese SM2 are
+      elliptic curve schemes. They rely on the elliptic curve discrete logarithm problem, which is
+      broken by Shor's algorithm on a CRQC. They are not approved by NIST or recommended by BSI.
+    recommended_migration: "Hybrid ML-KEM key agreement (e.g. X25519MLKEM768) and ML-DSA-65 (NIST FIPS 204) signatures"
     references:
-      - "NIST SP 800-131A Rev.2 (2019) — MD5 disallowed"
-
-  - name_patterns:
-      - "^RC4$"
-      - "^ARCFOUR$"
-      - "^ARC4$"
-      - "^ARC-4$"
-      - "^ARC4-256$"
-      - "^ARC4-\\d+$"
-    primitive_types: [stream-cipher]
-    risk_classification: classically-deprecated
-    risk_score: high
-    rationale: >
-      RC4 has multiple known practical attacks (statistical biases, Fluhrer-Mantin-Shamir,
-      RC4NOMORE). It has been prohibited in TLS since RFC 7465 (2015) and is disallowed by
-      all major standards bodies.
-    recommended_migration: "AES-256-GCM or ChaCha20-Poly1305"
-    references:
-      - "RFC 7465 (2015) — RC4 prohibited in TLS"
-      - "NIST SP 800-131A Rev.2 (2019) — RC4 disallowed"
-      - "BSI TR-02102-1 v2024-01 — RC4 not approved"
-
-  - name_patterns:
-      - "^3DES(-EDE)?(-CBC|-CFB|-CTR|-OFB)?$"
-      - "^TDEA$"
-      - "^3des-cbc$"
-      - "^TRIPLEDES(-EDE)?(-CBC|-CFB|-CTR|-OFB|-ECB)?$"
-      - "^TDEA(-\\w+)?$"
-    primitive_types: [block-cipher]
-    risk_classification: classically-deprecated
-    risk_score: high
-    rationale: >
-      Triple DES (3DES-EDE) provides approximately 112-bit classical security due to
-      meet-in-the-middle attacks. Grover's algorithm may be believed to further reduce effective quantum security, but this is not accurate as the algorithm is not embarrassingly parallel and partitioning the search space would degrade the Grover quadratic speedup. This is subject to ongoing research. NIST disallows 3DES after 2023 (SP 800-131A Rev.2).
-    recommended_migration: "AES-256-GCM (NIST FIPS 197)"
-    references:
-      - "NIST SP 800-131A Rev.2 (2019) — 3DES disallowed after 2023"
-      - "BSI TR-02102-1 v2024-01 — 3DES not recommended"
-
-  - name_patterns:
-      - "^DES(-CBC)?$"
-    primitive_types: [block-cipher]
-    risk_classification: classically-deprecated
-    risk_score: high
-    rationale: >
-      DES uses a 56-bit key, exhaustively broken by brute force since the 1990s (Deep
-      Crack, 1998). It is prohibited for any use by NIST (SP 800-131A Rev.2).
-    recommended_migration: "AES-256-GCM (NIST FIPS 197)"
-    references:
-      - "NIST SP 800-131A Rev.2 (2019) — DES disallowed"
-      - "BSI TR-02102-1 v2024-01 — DES not approved"
-
-  - name_patterns:
-      - "^MD-?5$"
-      - "^MD5$"
-    primitive_types: [hash]
-    risk_classification: classically-deprecated
-    risk_score: high
-    rationale: >
-      MD5 is broken for collision resistance (Wang & Yu, 2004) and practical chosen-prefix
-      collisions exist. It is disallowed for all cryptographic purposes by NIST and BSI.
-    recommended_migration: "SHA-256 (NIST FIPS 180-4)"
-    references:
-      - "NIST SP 800-131A Rev.2 (2019) — MD5 disallowed"
-      - "BSI TR-02102-1 v2024-01 — MD5 not approved"
-
-  - name_patterns:
-      - "^RC2(-CBC)?$"
-    primitive_types: [block-cipher]
-    risk_classification: classically-deprecated
-    risk_score: high
-    rationale: >
-      RC2 is a legacy 64-bit block cipher with a variable-length key; it has known
-      related-key attacks and is not approved by any current standard.
-    recommended_migration: "AES-256-GCM (NIST FIPS 197)"
-    references:
-      - "NIST SP 800-131A Rev.2 (2019) — RC2 not approved"
-
-  - name_patterns:
-      - "^IDEA(-CBC)?$"
-    primitive_types: [block-cipher]
-    risk_classification: classically-deprecated
-    risk_score: high
-    rationale: >
-      IDEA uses a 128-bit key but a 64-bit block size, making it susceptible to birthday
-      attacks in long sessions (Sweet32). It is no longer recommended by any major authority.
-    recommended_migration: "AES-256-GCM (NIST FIPS 197)"
-    references:
-      - "CVE-2016-2183 (Sweet32) — 64-bit block ciphers vulnerable to birthday attacks"
-      - "BSI TR-02102-1 v2024-01 — IDEA not recommended"
-
-  - name_patterns:
-      - "^SEED(-CBC)?$"
-    primitive_types: [block-cipher]
-    risk_classification: classically-deprecated
-    risk_score: medium
-    rationale: >
-      SEED is a Korean 128-bit block cipher (64-bit block size in some variants). It is not
-      included in NIST or BSI-approved algorithm lists.
-    recommended_migration: "AES-256-GCM (NIST FIPS 197)"
-    references:
-      - "BSI TR-02102-1 v2024-01 — SEED not listed as approved"
-
-  - name_patterns:
-      - "^NULL(-\\w+)?$"
-      - "^eNULL$"
-      - "^aNULL$"
-    risk_classification: classically-deprecated
-    risk_score: high
-    rationale: >
-      NULL cipher suites provide no encryption or authentication. Their use results in
-      plaintext transmission and is prohibited in all production contexts.
-    recommended_migration: "Any authenticated encryption algorithm (e.g., AES-256-GCM)"
-    references:
-      - "RFC 8996 (2021) — NULL cipher suites prohibited in TLS 1.2 and earlier"
-      - "NIST SP 800-131A Rev.2 (2019)"
-
-  - name_patterns:
-      - "^EXPORT(-\\w+)?$"
-      - "^EXP-"
-    risk_classification: classically-deprecated
-    risk_score: high
-    rationale: >
-      EXPORT cipher suites were intentionally weakened (40-bit or 56-bit keys) for US
-      export regulations. They are trivially broken and prohibited in all modern standards.
-    recommended_migration: "AES-256-GCM (NIST FIPS 197)"
-    references:
-      - "RFC 7568 (2015) — EXPORT ciphers prohibited"
-      - "NIST SP 800-131A Rev.2 (2019)"
-
-  - name_patterns:
-      - "^SHA-?1(-\\d+)?$"
-      - "^SHA1$"
-    primitive_types: [hash]
-    risk_classification: classically-deprecated
-    risk_score: high
-    rationale: >
-      SHA-1 has known classical collision attacks (SHAttered, 2017). It may be believed that Grover's algorithm reduces its preimage resistance from 160-bit to approximately 80-bit effective quantum security, but this is not accurate as the algorithm is not embarrassingly parallel and partitioning the search space would degrade the Grover quadratic speedup. This is subject to ongoing research. SHA-256 is safe against quantum computers. NIST disallows SHA-1 for most uses (SP 800-131A Rev.2).
-    recommended_migration: "SHA-256 or SHA-384 (NIST FIPS 180-4)"
-    references:
-      - "NIST SP 800-131A Rev.2 (2019) — SHA-1 disallowed for digital signatures"
-      - "BSI TR-02102-1 v2024-01 — SHA-1 not recommended"
+      - "RFC 7091 (2013) — GOST R 34.10-2012"
+      - "RFC 8998 (2021) — ShangMi (SM2, SM3, SM4) cipher suites for TLS 1.3"
 
   # ── Quantum-safe: sufficient security against classical and quantum attacks ───────────────
+  #
+  # AES: entries with the key size in the name come first; then entries for a plain "AES" name
+  # whose key size comes from parameterSetIdentifier (YAML merge keys reuse the text); then a
+  # size-independent entry for AES without a known key size.
 
-  - name_patterns:
-      - "^AES(-256)?(-\\w+)?$"
-      - "^AES-256$"
-      - "^AES-256-(CBC|GCM|CTR|CCM|XTS|ECB|CFB|OFB|SIV|WRAP|KW)$"
-      - "^AES256(-\\w+)?$"
+  - &aes256
+    name_patterns:
+      - "^AES-?256(-?[A-Za-z][\\w-]*)?$"
       - "^aes256-(ctr|cbc|gcm)(@openssh\\.com)?$"
     primitive_types: [block-cipher, ae]
-    min_key_bits: 256
     risk_classification: quantum-safe
     risk_score: none
     rationale: >
-      AES-256 provides 256-bit classical security. It may be believed that Grover's algorithm reduces this to approximately 128-bit effective quantum security, but this is not accurate as the algorithm is not embarrassingly parallel and partitioning the search space would degrade the Grover quadratic speedup. This is subject to ongoing research. AES-256 meets NIST's recommended threshold for post-quantum symmetric security (SP 800-131A Rev.2).
+      AES-256 provides 256-bit classical security. Grover's algorithm gives at most a quadratic
+      speed-up for key search, and its poor parallelisation makes a real attack far more expensive
+      than 2^128 operations. AES-256 is recommended by NIST, BSI and ANSSI for long-term protection.
     recommended_migration: "No migration required"
     references:
       - "NIST FIPS 197 (2001, updated 2023) — AES-256 approved"
-      - "NIST SP 800-131A Rev.2 (2019) — AES-256 quantum-safe"
-      - "BSI TR-02102-1 v2024-01 — AES-256 recommended"
+      - "NIST IR 8547 (2026) — AES remains approved; no transition required"
+      - "BSI TR-02102-1 v2026-01 — AES-256 recommended"
 
-  - name_patterns:
-      - "^AES(-128)?(-\\w+)?$"
-      - "^AES-128$"
-      - "^AES-128-(CBC|GCM|CTR|CCM|XTS|ECB|CFB|OFB|SIV|WRAP|KW)$"
-      - "^AES128(-\\w+)?$"
-      - "^aes128-(ctr|cbc|gcm)(@openssh\\.com)?$"
-    primitive_types: [block-cipher]
-    min_key_bits: 1
-    max_key_bits: 128
+  - &aes192
+    name_patterns:
+      - "^AES-?192(-?[A-Za-z][\\w-]*)?$"
+      - "^aes192-(ctr|cbc|gcm)(@openssh\\.com)?$"
+    primitive_types: [block-cipher, ae]
     risk_classification: quantum-safe
     risk_score: none
     rationale: >
-      AES-128 provides 128-bit classical security. There is a belief that Grover's algorithm reduces this to
-      approximately 64-bit effective security against a CRQC — below the 128-bit quantum
-      security threshold recommended by NIST (SP 800-131A Rev.2), but this is not accurate. AES-128 is safe 
-      against quantum computers. Note that the BSI and NIST recommend AES-256 for "applications with high 
-      or long-term protection requirements or long-living systems".
-    recommended_migration: "AES-256 (128-bit quantum security)"
+      AES-192 provides 192-bit classical security. Grover's algorithm gives at most a quadratic
+      speed-up for key search, and its poor parallelisation makes a real attack far more expensive
+      than 2^96 operations. NIST uses AES-192 key search as the benchmark for post-quantum
+      security Category 3.
+    recommended_migration: "No migration required (AES-256 preferred for long-term protection)"
     references:
-      - "NIST SP 800-131A Rev.2 (2019) — AES-128 not recommended for long-term use"
-      - "BSI TR-02102-1 v2024-01 — 256-bit symmetric key recommended for long-term use"
+      - "NIST FIPS 197 (2001, updated 2023) — AES-192 approved"
+      - "NIST IR 8547 (2026) — AES remains approved; no transition required"
+      - "BSI TR-02102-1 v2026-01 — AES-192 recommended"
+
+  - &aes128
+    name_patterns:
+      - "^AES-?128(-?[A-Za-z][\\w-]*)?$"
+      - "^aes128-(ctr|cbc|gcm)(@openssh\\.com)?$"
+    primitive_types: [block-cipher, ae]
+    risk_classification: quantum-safe
+    risk_score: none
+    rationale: >
+      AES-128 provides 128-bit classical security. Grover's algorithm gives at most a quadratic
+      speed-up for key search, but its sequential nature, circuit-depth limits and poor
+      parallelisation make a real attack far more expensive than 2^64 operations. NIST uses AES-128
+      key search as the benchmark for its lowest post-quantum security category (Category 1) and
+      continues to approve AES-128.
+    recommended_migration: "No migration required (AES-256 preferred for long-term protection)"
+    references:
+      - "NIST FIPS 197 (2001, updated 2023) — AES-128 approved"
+      - "NIST IR 8547 (2026) — AES remains approved; no transition required"
+      - "BSI TR-02102-1 v2026-01 — AES-128 recommended"
+
+  - <<: *aes256
+    name_patterns:
+      - "^AES(-[A-Za-z][\\w-]*)?$"
+    min_key_bits: 256
+
+  - <<: *aes192
+    name_patterns:
+      - "^AES(-[A-Za-z][\\w-]*)?$"
+    min_key_bits: 192
+    max_key_bits: 255
+
+  - <<: *aes128
+    name_patterns:
+      - "^AES(-[A-Za-z][\\w-]*)?$"
+    max_key_bits: 191
+
+  - name_patterns:
+      - "^AES(-[A-Za-z][\\w-]*)?$"
+    primitive_types: [block-cipher, ae]
+    risk_classification: quantum-safe
+    risk_score: none
+    rationale: >
+      AES with an unreported key size. All AES key sizes (128, 192 and 256 bits) remain secure:
+      Grover's algorithm gives at most a quadratic speed-up for key search, and its poor
+      parallelisation makes real attacks far more expensive than that bound suggests. NIST
+      continues to approve AES-128, and AES-256 is preferred for long-term protection.
+    recommended_migration: "No migration required (AES-256 preferred for long-term protection)"
+    references:
+      - "NIST FIPS 197 (2001, updated 2023) — AES approved"
+      - "NIST IR 8547 (2026) — AES remains approved; no transition required"
+
+  - name_patterns:
+      - "^(Camellia|ARIA)(-\\d+)?(-CBC|-GCM|-CCM|-CTR)?$"
+    primitive_types: [block-cipher]
+    risk_classification: quantum-safe
+    risk_score: none
+    rationale: >
+      Camellia and ARIA are 128-bit block ciphers with 128-, 192- and 256-bit keys and no known
+      practical classical attacks. As with AES, Grover's algorithm does not threaten them in
+      practice, and 256-bit keys are preferred for long-term protection.
+    recommended_migration: "AES-256-GCM or ChaCha20-Poly1305 (more widely supported in TLS)"
+    references:
+      - "RFC 6367 (2011) — Camellia cipher suites for TLS"
+      - "RFC 6209 (2011) — ARIA cipher suites for TLS"
+
+  - name_patterns:
+      - "^SEED(-\\d+)?(-CBC|-CFB|-OFB)?$"
+    primitive_types: [block-cipher]
+    risk_classification: quantum-safe
+    risk_score: low
+    rationale: >
+      SEED is a Korean block cipher with a 128-bit block and a 128-bit key and no known practical
+      attacks. It is rated low only because it is not approved by NIST or recommended by BSI, and
+      is not available in TLS 1.3, which limits interoperability and long-term support.
+    recommended_migration: "AES-256-GCM (NIST FIPS 197)"
+    references:
+      - "RFC 4269 (2005) — SEED encryption algorithm"
+      - "RFC 4162 (2005) — SEED cipher suites for TLS"
+
+  - name_patterns:
+      - "^SM4(-\\w+)?$"
+    primitive_types: [block-cipher]
+    risk_classification: quantum-safe
+    risk_score: low
+    rationale: >
+      SM4 is a Chinese block cipher with a 128-bit block and a 128-bit key and no known practical
+      attacks. It is rated low because it is not approved by NIST or recommended by BSI.
+    recommended_migration: "AES-256-GCM (SM4 only where Chinese standards are mandatory)"
+    references:
+      - "RFC 8998 (2021) — ShangMi (SM2, SM3, SM4) cipher suites for TLS 1.3"
 
   - name_patterns:
       - "^ChaCha20(-Poly1305)?$"
-      - "^CHACHA20-POLY1305$"
-      - "^chacha20-poly1305(@openssh\\.com)?$"
+      - "^chacha20-poly1305@openssh\\.com$"
     primitive_types: [ae, stream-cipher]
     risk_classification: quantum-safe
     risk_score: none
     rationale: >
-      ChaCha20-Poly1305 uses a 256-bit key. It may be believed that Grover's algorithm reduces its effective quantum security to approximately 128 bits, but this is not accurate as the algorithm is not embarrassingly parallel and partitioning the search space would degrade the Grover quadratic speedup. This is subject to ongoing research. ChaCha20-Poly1305 meets the recommended threshold.
+      ChaCha20-Poly1305 uses a 256-bit key. Grover's algorithm gives at most a quadratic speed-up
+      for key search, and its poor parallelisation makes a real attack far more expensive than
+      2^128 operations.
     recommended_migration: "No migration required"
     references:
-      - "RFC 8439 (2018) — ChaCha20-Poly1305 standardised"
-      - "BSI TR-02102-1 v2024-01 — ChaCha20-Poly1305 approved"
+      - "RFC 8439 (2018) — ChaCha20 and Poly1305"
+      - "RFC 7905 (2016) — ChaCha20-Poly1305 cipher suites for TLS"
 
   - name_patterns:
-      - "^SHA-?(224|256|384|512)(-\\d+)?$"
-      - "^SHA2-?(224|256|384|512)$"
-      - "^SHA-3-(224|256|384|512)$"
-      - "^SHA3-(224|256|384|512)$"
+      - "^PSK$"
+    primitive_types: [key-agree]
+    risk_classification: quantum-safe
+    risk_score: low
+    rationale: >
+      Plain pre-shared-key (PSK) key exchange uses only symmetric cryptography and is not affected
+      by Shor's algorithm. It is rated low because its security depends entirely on the entropy and
+      management of the shared key, and it offers no forward secrecy.
+    recommended_migration: "Ensure PSKs of at least 128 bits of entropy; prefer (EC)DHE-PSK with a hybrid ML-KEM group in TLS 1.3"
+    references:
+      - "RFC 4279 (2005) — PSK cipher suites for TLS"
+      - "RFC 9257 (2022) — Guidance for external PSK usage in TLS"
+
+  - name_patterns:
+      - "^SHA-?224(-\\d+)?$"
+      - "^SHA2-?224$"
+      - "^SHA-?512[/-]224$"
+      - "^SHA-?3-224$"
+      - "^HMAC-SHA-?224$"
+      - "^HMAC-SHA3-224$"
+    primitive_types: [hash, mac]
+    risk_classification: quantum-safe
+    risk_score: low
+    rationale: >
+      SHA-224, SHA-512/224 and SHA3-224 have a 224-bit output and therefore only 112-bit collision
+      resistance. They are still approved, but the SP 800-131A Rev.3 draft disallows 224-bit hash
+      functions, including in HMAC, after 2030 as NIST raises the minimum security strength to 128 bits.
+    recommended_migration: "SHA-256 or stronger (NIST FIPS 180-4, FIPS 202)"
+    references:
+      - "NIST FIPS 180-4 (2015) — SHA-224 and SHA-512/224"
+      - "NIST SP 800-131A Rev.3 (initial public draft, 2024) — 224-bit hash functions disallowed after 2030"
+
+  - name_patterns:
+      - "^SHA-?(256|384|512)(-\\d+)?$"
+      - "^SHA2-?(256|384|512)$"
+      - "^SHA-?512/256$"
+      - "^SHA-?3-(256|384|512)$"
     primitive_types: [hash]
     risk_classification: quantum-safe
     risk_score: none
     rationale: >
-      SHA-224/256/384/512 and SHA-3 variants provide at least 128-bit quantum collision
-      resistance (even assuming that Grover's algorithm could halve the security level (256-bit output → 128-bit quantum security), which is not believed to be the case). NIST approves all SHA-2 and SHA-3 variants.
+      SHA-256, SHA-384, SHA-512, SHA-512/256 and SHA3-256/384/512 provide at least 128-bit
+      collision resistance and 256-bit preimage resistance. Quantum algorithms give no practical
+      advantage for finding collisions, and Grover's algorithm does not threaten preimage
+      resistance at these output sizes.
     recommended_migration: "No migration required"
     references:
       - "NIST FIPS 180-4 (2015) — SHA-2 approved"
       - "NIST FIPS 202 (2015) — SHA-3 approved"
-      - "BSI TR-02102-1 v2024-01 — SHA-256 and above recommended"
+      - "BSI TR-02102-1 v2026-01 — SHA-256 and above recommended"
 
   - name_patterns:
-      - "^HMAC(-SHA-?(256|384|512)|-SHA2)?$"
+      - "^HMAC-SHA-?(256|384|512)$"
+      - "^HMAC-SHA2(-(256|384|512))?$"
+      - "^HMAC-SHA3-(256|384|512)$"
       - "^hmac-sha2-(256|512)(-etm@openssh\\.com|-96)?$"
       - "^umac-(64|128)(-etm)?(@openssh\\.com)?$"
     primitive_types: [mac]
     risk_classification: quantum-safe
     risk_score: none
     rationale: >
-      HMAC with SHA-256 or stronger provides at least 128-bit quantum security (Grover's algorithm is ineffective against HMAC with full-length keys).
+      HMAC with SHA-256 or stronger, keyed with at least 128 bits, remains secure against quantum
+      attacks: Grover's algorithm gives at most a quadratic speed-up for key search and is
+      impractical at these sizes. UMAC-64 and UMAC-128 (SSH) are universal-hash MACs keyed with
+      AES-128.
     recommended_migration: "No migration required"
     references:
       - "NIST FIPS 198-1 (2008) — HMAC approved"
-      - "BSI TR-02102-1 v2024-01 — HMAC-SHA-256 and above recommended"
+      - "RFC 4418 (2006) — UMAC"
+      - "BSI TR-02102-1 v2026-01 — HMAC-SHA-256 and above recommended"
 
   - name_patterns:
-      - "^AES-?(128|192|256)-?GCM$"
-      - "^AES-?(256)-?(CBC|CTR|CCM)?$"
-      - "^AES-192$"
-      - "^AES-192-(CBC|GCM|CTR|CCM)$"
-      - "^AES192(-\\w+)?$"
-      - "^aes192-(ctr|cbc|gcm)(@openssh\\.com)?$"
-    primitive_types: [ae, block-cipher]
-    min_key_bits: 192
-    risk_classification: quantum-safe
-    risk_score: none
-    rationale: >
-      AES with a key size of 192 or 256 bits provides at least 96 or 128 bits of effective quantum security via Grover. 256-bit may be preferred for long-term security.
-    recommended_migration: "No migration required (prefer AES-256)"
-    references:
-      - "NIST FIPS 197 (2001, updated 2023)"
-      - "BSI TR-02102-1 v2024-01"
-
-  - name_patterns:
-      - "^BLAKE2[Bb](-\\d+)?$"
-      - "^BLAKE2[Ss](-\\d+)?$"
+      - "^BLAKE2[Bb](-(256|384|512))?$"
+      - "^BLAKE2[Ss](-256)?$"
     primitive_types: [hash]
     risk_classification: quantum-safe
     risk_score: none
     rationale: >
-      BLAKE2 (BLAKE2b and BLAKE2s) are fast, modern hash functions with 256-bit
-      (BLAKE2s) or 512-bit (BLAKE2b) digest sizes. They have no known classical or
-      quantum weaknesses at standard digest sizes.
-    recommended_migration: "No migration required"
+      BLAKE2 (BLAKE2b and BLAKE2s) are fast, modern hash functions with up to 512-bit
+      (BLAKE2b) or 256-bit (BLAKE2s) digests. At digest sizes of 256 bits or more they have no
+      known classical or quantum weaknesses. BLAKE2 is not a NIST-approved hash function.
+    recommended_migration: "No migration required (SHA-256 or SHA3-256 where NIST approval is required)"
     references:
       - "RFC 7693 (2015) — BLAKE2 specification"
-      - "BSI TR-02102-1 v2024-01 — BLAKE2 considered acceptable"
 
   - name_patterns:
-      - "^SHAKE(-?128|-?256)?$"
-      - "^SHAKE128$"
-      - "^SHAKE256$"
+      - "^SHAKE-?(128|256)?$"
     primitive_types: [hash, xof]
     risk_classification: quantum-safe
     risk_score: none
     rationale: >
       SHAKE-128 and SHAKE-256 are extendable-output functions standardised in NIST FIPS 202.
-      SHAKE-256 provides at least 128-bit quantum collision resistance.
-      SHAKE-128 provides 128-bit classical security; SHAKE-256 is preferred for long-term use.
+      With sufficient output length, SHAKE-128 provides 128-bit and SHAKE-256 256-bit security
+      against preimage attacks. SHAKE-256 is preferred for long-term use.
     recommended_migration: "No migration required (prefer SHAKE-256 for new designs)"
     references:
       - "NIST FIPS 202 (2015) — SHAKE standardised"
-      - "BSI TR-02102-1 v2024-01 — SHA-3/SHAKE approved"
-
-  # ── Non-hybrid (standalone PQC): NIST-standardised post-quantum algorithms ────────────────────────────────────────
 
   - name_patterns:
-      - "^ML-KEM(-512|-768|-1024)?$"
-      - "^CRYSTALS-Kyber(-512|-768|-1024)?$"
-      - "^Kyber(-512|-768|-1024)?$"
-      - "^mlkem(512|768|1024)$"
+      - "^Streebog(-(256|512))?$"
+      - "^GOST-R-34\\.11-2012(-(256|512))?$"
+      - "^SM3$"
+    primitive_types: [hash]
+    risk_classification: quantum-safe
+    risk_score: low
+    rationale: >
+      Streebog (Russian GOST R 34.11-2012) and SM3 (Chinese) are hash functions with 256-bit or
+      larger output and no known practical attacks. They are rated low because they are not
+      approved by NIST or recommended by BSI.
+    recommended_migration: "SHA-256 or SHA3-256 (regional hashes only where national standards are mandatory)"
+    references:
+      - "RFC 6986 (2013) — GOST R 34.11-2012 (Streebog)"
+      - "RFC 8998 (2021) — ShangMi (SM2, SM3, SM4) cipher suites for TLS 1.3"
+
+  # ── Non-hybrid (standalone PQC): post-quantum algorithms used without a classical component ──
+
+  - name_patterns:
+      - "^ML-KEM-512$"
+      - "^CRYSTALS-Kyber-512$"
+      - "^Kyber-?512$"
+      - "^mlkem512$"
+    primitive_types: [kem]
+    risk_classification: non-hybrid
+    risk_score: medium
+    rationale: >
+      ML-KEM-512 is the NIST security Category 1 parameter set of ML-KEM (FIPS 203), comparable to
+      AES-128. It is approved by NIST, but NIST IR 8547 names ML-KEM-768 as the default parameter
+      set, and BSI and ANSSI recommend only ML-KEM-768 and ML-KEM-1024. Used standalone, without a
+      classical component.
+    recommended_migration: "ML-KEM-768 or ML-KEM-1024, preferably in hybrid (X25519MLKEM768), where BSI/ANSSI compliance is required"
+    references:
+      - "NIST FIPS 203 (2024) — ML-KEM standard"
+      - "NIST IR 8547 (2026) — ML-KEM-768 recommended as the default parameter set"
+      - "BSI TR-02102-1 v2026-01 — ML-KEM-768 and ML-KEM-1024 recommended, in hybrid combination"
+
+  - name_patterns:
+      - "^ML-KEM(-768|-1024)?$"
+      - "^CRYSTALS-Kyber(-768|-1024)?$"
+      - "^Kyber(-?(768|1024))?$"
+      - "^mlkem(768|1024)$"
     primitive_types: [kem]
     risk_classification: non-hybrid
     risk_score: medium
     rationale: >
       ML-KEM (formerly CRYSTALS-Kyber) is a Module Lattice-based Key Encapsulation
-      Mechanism standardised by NIST in FIPS 203 (2024). It is quantum-resistant based
-      on the Module Learning With Errors (MLWE) problem.
-    recommended_migration: "Already post-quantum — no migration required"
+      Mechanism standardised by NIST in FIPS 203 (2024), based on the Module Learning With Errors
+      (MLWE) problem. Used standalone, it relies on a single, comparatively young hardness
+      assumption; BSI and ANSSI recommend combining it with a classical key exchange. Note that
+      pre-standard (round 3) Kyber implementations are not interoperable with FIPS 203 ML-KEM.
+    recommended_migration: "Hybrid key exchange (X25519MLKEM768 or SecP384r1MLKEM1024) where interoperability allows"
     references:
       - "NIST FIPS 203 (2024) — ML-KEM standard"
-      - "BSI TR-02102-1 v2024-01 — ML-KEM recommended"
-      - "ANSSI — PQC migration guidance (2024)"
+      - "BSI TR-02102-1 v2026-01 — ML-KEM-768 and ML-KEM-1024 recommended, in hybrid combination"
+      - "ANSSI — views on the post-quantum cryptography transition (2022, follow-up 2023)"
+
+  - name_patterns:
+      - "^FrodoKEM-(640|976|1344)(-(AES|SHAKE))?$"
+    primitive_types: [kem]
+    risk_classification: non-hybrid
+    risk_score: medium
+    rationale: >
+      FrodoKEM is a conservative lattice-based KEM based on the plain Learning With Errors (LWE)
+      problem. It is not standardised by NIST, but BSI recommends FrodoKEM-976 and FrodoKEM-1344
+      (not FrodoKEM-640) in hybrid combination with a classical key exchange.
+    recommended_migration: "Hybrid combination with a classical key exchange; FrodoKEM-976 or FrodoKEM-1344 for BSI compliance"
+    references:
+      - "BSI TR-02102-1 v2026-01 — FrodoKEM-976 and FrodoKEM-1344 recommended, in hybrid combination"
+
+  - name_patterns:
+      - "^Classic-?McEliece(-?\\d+f?)?$"
+      - "^McEliece-?\\d+f?$"
+    primitive_types: [kem]
+    risk_classification: non-hybrid
+    risk_score: medium
+    rationale: >
+      Classic McEliece is a code-based KEM with very large public keys. It is not standardised by
+      NIST. In 2026 BSI reported significant cryptanalytic progress against it and advised against
+      using it for new developments; the results do not yet enable a practical attack on the
+      recommended parameter sets.
+    recommended_migration: "For new systems, ML-KEM-768/1024 or FrodoKEM-976/1344 in hybrid combination"
+    references:
+      - "BSI TR-02102-1 v2026-01 and BSI notes on recent developments concerning Classic McEliece (2026)"
+
+  - name_patterns:
+      - "^HQC(-(128|192|256))?$"
+    primitive_types: [kem]
+    risk_classification: non-hybrid
+    risk_score: medium
+    rationale: >
+      HQC is a code-based KEM selected by NIST in March 2025 as a backup to ML-KEM. Its FIPS
+      standard (expected as FIPS 207) has not yet been published, so parameters and encodings may
+      still change.
+    recommended_migration: "ML-KEM-768 (NIST FIPS 203), preferably in hybrid, until FIPS 207 is published"
+    references:
+      - "NIST IR 8545 (2025) — HQC selected for standardisation"
 
   - name_patterns:
       - "^ML-DSA(-44|-65|-87)?$"
@@ -536,27 +934,47 @@ entries:
     risk_score: medium
     rationale: >
       ML-DSA (formerly CRYSTALS-Dilithium) is a Module Lattice-based Digital Signature
-      Algorithm standardised by NIST in FIPS 204 (2024). It is quantum-resistant.
-    recommended_migration: "Already post-quantum — no migration required"
+      Algorithm standardised by NIST in FIPS 204 (2024). It is quantum-resistant. Used standalone,
+      it relies on a single lattice assumption; BSI and ANSSI recommend combining it with a
+      classical signature during the transition. Pre-standard Dilithium is not interoperable with
+      FIPS 204 ML-DSA.
+    recommended_migration: "Composite (hybrid) signatures with a classical algorithm where interoperability allows"
     references:
       - "NIST FIPS 204 (2024) — ML-DSA standard"
-      - "BSI TR-02102-1 v2024-01 — ML-DSA recommended"
+      - "BSI TR-02102-1 v2026-01 — ML-DSA-65 and ML-DSA-87 recommended"
 
   - name_patterns:
       - "^SLH-DSA(-\\w+)?$"
       - "^SPHINCS\\+?(-\\w+)?$"
-      - "^SPHINCS$"
     primitive_types: [signature]
     risk_classification: non-hybrid
     risk_score: medium
     rationale: >
       SLH-DSA (formerly SPHINCS+) is a stateless hash-based digital signature scheme
       standardised by NIST in FIPS 205 (2024). Its security relies solely on hash
-      function security assumptions.
-    recommended_migration: "Already post-quantum — no migration required"
+      function security assumptions, which are well understood; ANSSI accepts it without
+      hybridisation, but a composite (hybrid) signature with a classical algorithm remains the
+      recommended configuration during the transition.
+    recommended_migration: "Composite (hybrid) signatures with a classical algorithm where interoperability allows"
     references:
       - "NIST FIPS 205 (2024) — SLH-DSA standard"
-      - "BSI TR-02102-1 v2024-01 — SLH-DSA recommended"
+      - "BSI TR-02102-1 v2026-01 — SLH-DSA recommended at the 192- and 256-bit security levels"
+
+  - name_patterns:
+      - "^(LMS|HSS)([-_][\\w-]+)?$"
+      - "^(XMSS|XMSS\\^?MT)([-_][\\w-]+)?$"
+    primitive_types: [signature]
+    risk_classification: non-hybrid
+    risk_score: medium
+    rationale: >
+      LMS/HSS and XMSS/XMSS^MT are stateful hash-based signature schemes approved by NIST in
+      SP 800-208. Their security relies only on hash functions, but the signer must never reuse a
+      one-time key: losing or duplicating signer state breaks security. NIST intends them for
+      firmware and software signing.
+    recommended_migration: "Composite (hybrid) signatures with a classical algorithm where interoperability allows; ensure reliable state management (or SLH-DSA where state cannot be managed)"
+    references:
+      - "NIST SP 800-208 (2020) — stateful hash-based signature schemes"
+      - "RFC 8554 (2019) — LMS; RFC 8391 (2018) — XMSS"
 
   - name_patterns:
       - "^FN-DSA(-512|-1024)?$"
@@ -565,62 +983,100 @@ entries:
     risk_classification: non-hybrid
     risk_score: medium
     rationale: >
-      FN-DSA (formerly FALCON) is a NTRU Lattice-based digital signature algorithm
-      standardised by NIST in FIPS 206 (2024). It is quantum-resistant.
-    recommended_migration: "Already post-quantum — no migration required"
+      FN-DSA (based on FALCON) is an NTRU lattice-based digital signature algorithm that NIST is
+      standardising as FIPS 206. As of December 2026, FIPS 206 has not been published. FALCON
+      implementations are hard to protect against side channels because of floating-point arithmetic.
+    recommended_migration: "ML-DSA-65 (NIST FIPS 204) until FIPS 206 is published"
     references:
-      - "NIST FIPS 206 (2024) — FN-DSA standard"
+      - "NIST — FIPS 206 (FN-DSA) under development, not yet published"
 
   - name_patterns:
-      - "^sntrup(761|857|1277)$"
-      - "^NTRU(-\\w+)?$"
+      - "^sntrup(653|761|857|953|1013|1277)$"
+      - "^NTRU(-[\\w-]+)?$"
+      - "^ntru(hps|hrss)\\d+$"
     primitive_types: [kem]
     risk_classification: non-hybrid
     risk_score: medium
     rationale: >
-      Streamlined NTRU Prime (sntrup) and related NTRU-based KEMs are considered
-      post-quantum secure, based on lattice problems. sntrup761 is used in OpenSSH 9.x.
-    recommended_migration: "Already post-quantum; consider migrating to ML-KEM-768 (NIST FIPS 203) for standardisation"
+      Streamlined NTRU Prime (sntrup) and NTRU (HPS, HRSS) are lattice-based KEMs considered
+      post-quantum secure. They were not selected for standardisation by NIST. sntrup761 is used in
+      OpenSSH only in hybrid combination with X25519.
+    recommended_migration: "ML-KEM-768 (NIST FIPS 203), preferably in hybrid, for standardisation"
     references:
-      - "BSI TR-02102-1 v2024-01 — NTRU-family considered quantum-resistant"
-      - "NIST FIPS 203 (2024) — ML-KEM preferred for new deployments"
+      - "NTRU Prime and NTRU — NIST PQC round 3 submissions (not selected)"
+      - "NIST FIPS 203 (2024) — ML-KEM standard"
 
   # ── Hybrid: classical + PQC key exchange combinations ─────────────────────────────────────
 
   - name_patterns:
-      - "^X25519Kyber768Draft00$"
       - "^X25519MLKEM768$"
       - "^SecP256r1MLKEM768$"
       - "^SecP384r1MLKEM1024$"
-      - "^X25519Kyber512Draft00$"
-      - "^CECPQ1$"
-      - "^CECPQ2$"
     risk_classification: hybrid
     risk_score: low
     rationale: >
-      Hybrid key exchange combines a classical elliptic-curve key agreement (X25519 or
-      NIST P-256/P-384) with an ML-KEM post-quantum KEM. Security requires breaking both
-      components simultaneously. The classical component remains quantum-vulnerable but
-      the hybrid scheme provides a migration path. Risk is low (not zero) because the
-      classical part is still breakable by a CRQC.
-    recommended_migration: "Migrate to pure ML-KEM-768 (NIST FIPS 203) when operationally feasible"
+      Hybrid key exchange combines a classical elliptic-curve key agreement (X25519 or NIST
+      P-256/P-384) with the ML-KEM post-quantum KEM (FIPS 203). An attacker must break both
+      components, so the exchange stays secure if either one holds: against a CRQC through ML-KEM,
+      and against an unexpected weakness in ML-KEM through the classical component. BSI and ANSSI
+      recommend hybrid key exchange during the PQC transition; NIST accepts it and regards it as
+      transitional.
+    recommended_migration: "No migration required — hybrid is the recommended configuration during the PQC transition"
     references:
-      - "IETF RFC 9420 / draft-ietf-tls-hybrid-design"
-      - "BSI TR-02102-1 v2024-01 — hybrid schemes endorsed as transition mechanism"
-      - "NIST NCCoE Migration to Post-Quantum Cryptography (SP 1800-38)"
+      - "draft-ietf-tls-ecdhe-mlkem — X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024 for TLS 1.3"
+      - "draft-ietf-tls-hybrid-design — hybrid key exchange in TLS 1.3"
+      - "BSI TR-02102-1 v2026-01 — hybrid post-quantum key agreement recommended"
+      - "NIST IR 8547 (2026) — hybrid key establishment accepted (SP 800-56C)"
+
+  - name_patterns:
+      - "^X25519Kyber768Draft00$"
+      - "^X25519Kyber512Draft00$"
+      - "^CECPQ1$"
+      - "^CECPQ2b?$"
+    risk_classification: hybrid
+    risk_score: medium
+    rationale: >
+      Retired, pre-standard hybrid key exchange experiments: CECPQ1 (X25519 + NewHope), CECPQ2
+      (X25519 + NTRU-HRSS), CECPQ2b (X25519 + SIKE, which is broken classically) and
+      X25519Kyber768Draft00/X25519Kyber512Draft00 (X25519 + round 3 Kyber). The classical X25519
+      component still protects against classical attackers, but the post-quantum components are
+      not FIPS 203 ML-KEM and are no longer supported by browsers or TLS libraries.
+    recommended_migration: "X25519MLKEM768"
+    references:
+      - "draft-ietf-tls-ecdhe-mlkem — X25519MLKEM768 replaces X25519Kyber768Draft00"
+      - "NIST FIPS 203 (2024) — ML-KEM standard"
 
   - name_patterns:
       - "^sntrup761x25519-sha512(@openssh\\.com)?$"
       - "^mlkem768x25519-sha256$"
+      - "^mlkem768nistp256-sha256$"
+      - "^mlkem1024nistp384-sha384$"
     risk_classification: hybrid
     risk_score: low
     rationale: >
-      Hybrid SSH key exchange combining a post-quantum KEM (sntrup761 or ML-KEM-768)
-      with X25519. Provides a migration hedge; preferred during the PQC transition.
-    recommended_migration: "No migration required — this is best current practice"
+      Hybrid SSH key exchange combining a post-quantum KEM (sntrup761 or ML-KEM) with X25519 or
+      a NIST P-curve ECDH. Secure as long as either component holds; the recommended configuration
+      during the PQC transition.
+    recommended_migration: "No migration required — this is best current practice (mlkem768x25519-sha256 preferred)"
     references:
-      - "OpenSSH 9.0 release notes"
-      - "NIST FIPS 203 (2024) — ML-KEM standard"
+      - "OpenSSH 9.0 release notes (2022) — sntrup761x25519-sha512 default"
+      - "OpenSSH 9.9 release notes (2024) — mlkem768x25519-sha256 added"
+      - "draft-ietf-sshm-mlkem-hybrid-kex — ML-KEM hybrid key exchange for SSH"
+
+  # ── Explicitly unknown: cannot be classified from the name alone ──────────────────────────
+
+  - name_patterns:
+      - "^KRB5$"
+    risk_classification: unknown
+    risk_score: high
+    rationale: >
+      Kerberos (KRB5) TLS cipher suites delegate key exchange and authentication to Kerberos. Their
+      security depends on the Kerberos encryption types in use (from broken DES and RC4 to AES) and
+      cannot be determined from the cipher suite. KRB5 suites are not available in TLS 1.3.
+    recommended_migration: "Disable KRB5 cipher suites; review Kerberos encryption types (aes256-cts-hmac-sha384-192 or aes256-cts-hmac-sha1-96)"
+    references:
+      - "RFC 2712 (1999) — Kerberos cipher suites for TLS"
+      - "RFC 8429 (2018) — Deprecation of DES and RC4 in Kerberos"
 
   # ── Primitive-type fallbacks (when name is unrecognised) ──────────────────────────────────
 
@@ -634,3 +1090,38 @@ entries:
     recommended_migration: "Review algorithm and classify manually against NIST FIPS 203"
     references:
       - "NIST FIPS 203 (2024) — ML-KEM is the standardised KEM"
+
+  - name_patterns: []
+    primitive_types: [signature]
+    risk_classification: unknown
+    risk_score: high
+    rationale: >
+      Signature primitive with unrecognised algorithm name. Most deployed signature algorithms are
+      classical (RSA, ECDSA, EdDSA) and broken by Shor's algorithm on a CRQC; manual review required.
+    recommended_migration: "Review algorithm and classify manually against NIST FIPS 204/205 (ML-DSA, SLH-DSA)"
+    references:
+      - "NIST IR 8547 (2026) — quantum-vulnerable signatures deprecated after 2030, disallowed after 2035"
+
+  - name_patterns: []
+    primitive_types: [pke]
+    risk_classification: unknown
+    risk_score: high
+    rationale: >
+      Public-key encryption primitive with unrecognised algorithm name. Most deployed public-key
+      encryption schemes are classical (RSA, ECIES) and broken by Shor's algorithm on a CRQC;
+      manual review required.
+    recommended_migration: "Review algorithm and classify manually against NIST FIPS 203 (ML-KEM)"
+    references:
+      - "NIST IR 8547 (2026) — quantum-vulnerable key establishment deprecated after 2030, disallowed after 2035"
+
+  - name_patterns: []
+    primitive_types: [key-agree]
+    risk_classification: unknown
+    risk_score: high
+    rationale: >
+      Key-agreement primitive with unrecognised algorithm name. Most deployed key agreement
+      schemes are classical (DH, ECDH) and broken by Shor's algorithm on a CRQC; manual review
+      required.
+    recommended_migration: "Review algorithm and classify manually; hybrid ML-KEM key exchange (e.g. X25519MLKEM768) recommended"
+    references:
+      - "NIST IR 8547 (2026) — quantum-vulnerable key establishment deprecated after 2030, disallowed after 2035"

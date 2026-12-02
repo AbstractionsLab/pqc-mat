@@ -36,6 +36,12 @@ def get_user_input_cli():
         required=True,
         help="Port number (1-65535)"
     )
+    parser.add_argument(
+        "--output",
+        dest="output_dir",
+        default=None,
+        help="Directory to write the scan output and CBOM to (default: current directory)"
+    )
 
     args = parser.parse_args()
 
@@ -45,7 +51,7 @@ def get_user_input_cli():
         print("Error: Target cannot be empty")
         sys.exit(1)
 
-    return args.protocol, args.port, args.target.strip()
+    return args.protocol, args.port, args.target.strip(), args.output_dir
 
 
 def get_user_input_interactive():
@@ -145,20 +151,24 @@ def scan_tls(target, port, output_dir=None):
         print(f"Error: testssl.sh not found at '{testssl_path}'")
         sys.exit(1)
 
-    testssl_cmd = f"{testssl_path} --jsonfile {scan_output_path} {target}:{port}"
+    testssl_cmd = (f"{testssl_path} --ip one --protocols --cipher-per-proto --fs --server-defaults "
+                   f"--jsonfile {scan_output_path} {target}:{port}")
+    timeout = int(os.environ.get("VECTOR_TESTSSL_TIMEOUT", "600"))
 
     proc = subprocess.Popen(testssl_cmd, shell=True, start_new_session=True)
     try:
-        exit_code = proc.wait(timeout=600)
+        exit_code = proc.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
         os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
         proc.wait()
-        print("\nError: testssl.sh scan timed out after 600 seconds")
+        print(f"\nError: testssl.sh scan timed out after {timeout} seconds")
         sys.exit(1)
 
-    if exit_code != 0:
+    if exit_code >= 242:
         print(f"\nError: testssl.sh exited with code {exit_code} - target likely unreachable, refused the connection, or DNS resolution failed")
         sys.exit(1)
+    if exit_code != 0:
+        print(f"\nWarning: testssl.sh reported {exit_code} ambiguous result(s); continuing with the scan output")
 
     if not os.path.exists(scan_output_path):
         print("Error: testssl.sh scan failed - no output file created")
@@ -228,11 +238,12 @@ def run(protocol: str, port: int, target: str, output_dir: str = None) -> int:
 
 
 def main():
+    output_dir = None
     if len(sys.argv) > 1:
-        protocol, port, target = get_user_input_cli()
+        protocol, port, target, output_dir = get_user_input_cli()
     else:
         protocol, port, target = get_user_input_interactive()
-    sys.exit(run(protocol, port, target))
+    sys.exit(run(protocol, port, target, output_dir))
 
 
 if __name__ == "__main__":
