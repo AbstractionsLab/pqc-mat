@@ -6,6 +6,38 @@ import os
 import re
 import signal
 import argparse
+import json
+import uuid
+from datetime import datetime, timezone
+
+try:  # package import (vector_network.main / tor.vector_network.main)
+    from .quantashield_network_scanner import ValidationError, validate_host
+except ImportError:  # executed as a plain script: python3 main.py
+    from quantashield_network_scanner import ValidationError, validate_host
+
+TESTSSL_PATH = "/home/vector/tools/testssl.sh/testssl.sh"
+
+
+def _validate_target(target):
+    """Return a normalized hostname / IP literal or exit(1).
+
+    Only hostnames and IP literals are accepted, so shell metacharacters,
+    whitespace and option-like values (``-oX``) never reach a command line.
+    """
+    try:
+        return validate_host(target)
+    except ValidationError as e:
+        print(f"Error: Invalid target - {e}")
+        sys.exit(1)
+
+
+def _exec(args, input_text=None, timeout=None):
+    """Run an external program with an argument list. Never uses a shell."""
+    if isinstance(args, (str, bytes)) or not args or not all(
+            isinstance(a, str) and "\x00" not in a for a in args):
+        raise ValueError("args must be a non-empty list of strings")
+    return subprocess.run(args, shell=False, check=True, capture_output=True, text=True,
+                          input=input_text, timeout=timeout)
 
 
 def _validate_port_range(port):
@@ -37,6 +69,13 @@ def get_user_input_cli():
         help="Port number (1-65535)"
     )
 
+    parser.add_argument(
+        "--output-dir",
+        default=None,
+        help="Optional base directory. Each scan then gets its own isolated "
+             "session sub-directory (see SESSION_DIR line). Default: current directory"
+    )
+
     args = parser.parse_args()
 
     _validate_port_range(args.port)
@@ -45,7 +84,7 @@ def get_user_input_cli():
         print("Error: Target cannot be empty")
         sys.exit(1)
 
-    return args.protocol, args.port, args.target.strip()
+    return args.protocol, args.port, _validate_target(args.target.strip()), args.output_dir
 
 
 def get_user_input_interactive():
@@ -94,7 +133,7 @@ def get_user_input_interactive():
         print("Error: Target cannot be empty")
         sys.exit(1)
 
-    return protocol, port, target
+    return protocol, port, _validate_target(target), None
 
 
 def _safe_filename(target: str) -> str:
@@ -104,10 +143,13 @@ def _safe_filename(target: str) -> str:
 def scan_ssh(target, port, output_dir=None):
     filename = f"{_safe_filename(target)}_ssh_scan.json"
     scan_output = os.path.join(output_dir, filename) if output_dir else filename
-    zgrab_cmd = f"echo '{target}' | zgrab2 ssh --port {port} -o {scan_output}"
+    target = _validate_target(target)
+    _validate_port_range(port)
+    # zgrab2 reads targets from stdin; the target is data, never part of a command line.
+    zgrab_args = ["zgrab2", "ssh", "--port", str(port), "-o", os.path.abspath(scan_output)]
 
     try:
-        subprocess.run(zgrab_cmd, shell=True, check=True, capture_output=True, text=True, timeout=300)
+        _exec(zgrab_args, input_text=target + "\n", timeout=300)
 
         if not os.path.exists(scan_output):
             print(f"Error: Scan file '{scan_output}' was not created")
@@ -121,6 +163,9 @@ def scan_ssh(target, port, output_dir=None):
         return scan_output
     except subprocess.CalledProcessError as e:
         print(f"Error: ZGrab2 scan failed - {e.stderr}")
+        sys.exit(1)
+    except subprocess.TimeoutExpired:
+        print("Error: ZGrab2 scan timed out after 300 seconds")
         sys.exit(1)
     except FileNotFoundError:
         print("Error: zgrab2 command not found")
@@ -139,15 +184,18 @@ def scan_tls(target, port, output_dir=None):
             print(f"Error: Cannot remove existing file '{scan_output_path}': {e}")
             sys.exit(1)
 
-    testssl_path = "/home/vector/tools/testssl.sh/testssl.sh"
+    target = _validate_target(target)
+    _validate_port_range(port)
+    testssl_path = TESTSSL_PATH
 
     if not os.path.exists(testssl_path):
         print(f"Error: testssl.sh not found at '{testssl_path}'")
         sys.exit(1)
 
-    testssl_cmd = f"{testssl_path} --jsonfile {scan_output_path} {target}:{port}"
+    host_port = f"[{target}]:{port}" if ":" in target else f"{target}:{port}"  # IPv6 literal
+    testssl_args = [testssl_path, "--jsonfile", scan_output_path, host_port]
 
-    proc = subprocess.Popen(testssl_cmd, shell=True, start_new_session=True)
+    proc = subprocess.Popen(testssl_args, shell=False, start_new_session=True)
     try:
         exit_code = proc.wait(timeout=600)
     except subprocess.TimeoutExpired:
@@ -189,8 +237,8 @@ def _run_cbom_converter(converter_name, scan_output):
     
     try:
         result = subprocess.run(
-            f"python3 {converter_script} {scan_filename}",
-            shell=True,
+            [sys.executable, converter_script, scan_filename],
+            shell=False,
             check=True,
             capture_output=True,
             text=True,
@@ -206,14 +254,44 @@ def _run_cbom_converter(converter_name, scan_output):
         sys.exit(1)
 
 
-def run(protocol: str, port: int, target: str, output_dir: str = None) -> int:
+def create_session_dir(base_dir, protocol, target, port):
+    """Create an isolated per-scan directory under base_dir and return its path.
+
+    Layout: <base_dir>/<UTC timestamp>_<8 hex>/ containing the raw scan, the CBOM
+    and session.json (metadata). Two scans never share a directory, so results
+    cannot overwrite or be mistaken for each other.
+    """
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    session_id = f"{stamp}_{uuid.uuid4().hex[:8]}"
+    session_dir = os.path.join(os.path.abspath(base_dir), session_id)
+    os.makedirs(session_dir, mode=0o700, exist_ok=False)
+    meta = {
+        "session_id": session_id,
+        "protocol": protocol,
+        "target": target,
+        "port": port,
+        "started_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    with open(os.path.join(session_dir, "session.json"), "w", encoding="utf-8") as f:
+        json.dump(meta, f, indent=2)
+    return session_dir
+
+
+def run(protocol: str, port: int, target: str, output_dir: str = None, session: bool = False) -> int:
     _validate_port_range(port)
     if not target or target.strip() == "":
         print("Error: Target cannot be empty")
         return 1
-    target = target.strip()
+    try:
+        target = validate_host(target.strip())
+    except ValidationError as e:
+        print(f"Error: Invalid target - {e}")
+        return 1
     if output_dir is not None:
         os.makedirs(output_dir, exist_ok=True)
+        if session:
+            output_dir = create_session_dir(output_dir, protocol, target, port)
+            print(f"SESSION_DIR: {output_dir}")
     print(f"\nScanning {target}:{port} ({protocol.upper()})")
     if protocol == "ssh":
         scan_output = scan_ssh(target, port, output_dir)
@@ -229,10 +307,10 @@ def run(protocol: str, port: int, target: str, output_dir: str = None) -> int:
 
 def main():
     if len(sys.argv) > 1:
-        protocol, port, target = get_user_input_cli()
+        protocol, port, target, output_dir = get_user_input_cli()
     else:
-        protocol, port, target = get_user_input_interactive()
-    sys.exit(run(protocol, port, target))
+        protocol, port, target, output_dir = get_user_input_interactive()
+    sys.exit(run(protocol, port, target, output_dir, session=output_dir is not None))
 
 
 if __name__ == "__main__":

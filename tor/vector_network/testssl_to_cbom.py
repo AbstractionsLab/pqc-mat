@@ -10,21 +10,21 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 
 
 KX_MAP = {
-    "ECDH":     {"name": "ECDHE",            "primitive": "key-agree", "cryptoFunctions": ["keygen", "keyagree"]},
-    "ECDH/RSA": {"name": "ECDH",             "primitive": "key-agree", "cryptoFunctions": ["keygen", "keyagree"]},
-    "ECDH/ECDSA":{"name": "ECDH",            "primitive": "key-agree", "cryptoFunctions": ["keygen", "keyagree"]},
-    "DH":       {"name": "DHE",              "primitive": "key-agree", "cryptoFunctions": ["keygen", "keyagree"]},
-    "DH/RSA":   {"name": "DH",               "primitive": "key-agree", "cryptoFunctions": ["keygen", "keyagree"]},
-    "DH/DSS":   {"name": "DH",               "primitive": "key-agree", "cryptoFunctions": ["keygen", "keyagree"]},
+    "ECDH":     {"name": "ECDHE",            "primitive": "key-agree", "cryptoFunctions": ["keygen", "keyderive"]},
+    "ECDH/RSA": {"name": "ECDH",             "primitive": "key-agree", "cryptoFunctions": ["keygen", "keyderive"]},
+    "ECDH/ECDSA":{"name": "ECDH",            "primitive": "key-agree", "cryptoFunctions": ["keygen", "keyderive"]},
+    "DH":       {"name": "DHE",              "primitive": "key-agree", "cryptoFunctions": ["keygen", "keyderive"]},
+    "DH/RSA":   {"name": "DH",               "primitive": "key-agree", "cryptoFunctions": ["keygen", "keyderive"]},
+    "DH/DSS":   {"name": "DH",               "primitive": "key-agree", "cryptoFunctions": ["keygen", "keyderive"]},
     "RSA":      {"name": "RSA-KeyTransport", "primitive": "pke",       "cryptoFunctions": ["encrypt", "decrypt"]},
-    "PSK":      {"name": "PSK",              "primitive": "key-agree", "cryptoFunctions": ["keygen", "keyagree"]},
-    "DHEPSK":   {"name": "DHE-PSK",          "primitive": "key-agree", "cryptoFunctions": ["keygen", "keyagree"]},
-    "ECDHEPSK": {"name": "ECDHE-PSK",        "primitive": "key-agree", "cryptoFunctions": ["keygen", "keyagree"]},
-    "RSAPSK":   {"name": "RSA-PSK",          "primitive": "key-agree", "cryptoFunctions": ["keygen", "keyagree"]},
-    "SRP":      {"name": "SRP",              "primitive": "key-agree", "cryptoFunctions": ["keygen", "keyagree"]},
-    "KRB5":     {"name": "KRB5",             "primitive": "key-agree", "cryptoFunctions": ["keygen", "keyagree"]},
-    "GOST":     {"name": "GOST",             "primitive": "key-agree", "cryptoFunctions": ["keygen", "keyagree"]},
-    "CECPQ1":   {"name": "CECPQ1",           "primitive": "key-agree", "cryptoFunctions": ["keygen", "keyagree"]},
+    "PSK":      {"name": "PSK",              "primitive": "key-agree", "cryptoFunctions": ["keygen", "keyderive"]},
+    "DHEPSK":   {"name": "DHE-PSK",          "primitive": "key-agree", "cryptoFunctions": ["keygen", "keyderive"]},
+    "ECDHEPSK": {"name": "ECDHE-PSK",        "primitive": "key-agree", "cryptoFunctions": ["keygen", "keyderive"]},
+    "RSAPSK":   {"name": "RSA-PSK",          "primitive": "key-agree", "cryptoFunctions": ["keygen", "keyderive"]},
+    "SRP":      {"name": "SRP",              "primitive": "key-agree", "cryptoFunctions": ["keygen", "keyderive"]},
+    "KRB5":     {"name": "KRB5",             "primitive": "key-agree", "cryptoFunctions": ["keygen", "keyderive"]},
+    "GOST":     {"name": "GOST",             "primitive": "key-agree", "cryptoFunctions": ["keygen", "keyderive"]},
+    "CECPQ1":   {"name": "CECPQ1",           "primitive": "key-agree", "cryptoFunctions": ["keygen", "keyderive"]},
 }
 
 AU_MAP = {
@@ -388,8 +388,8 @@ def _add_group_or_curve(name, default_type, description, components, seen, algo_
     ctype = CURVES_MAPPING.get(name, default_type)
     if ctype == "ec":
         _add_algorithm(
-            name, "ecc", components, seen, algo_refs,
-            {"primitive": "ecc", "curve": name, "cryptoFunctions": ["keyagree"]},
+            name, "key-agree", components, seen, algo_refs,
+            {"primitive": "key-agree", "curve": name, "cryptoFunctions": ["keyderive"]},
             description=description,
         )
     else:
@@ -402,7 +402,7 @@ def _add_group_or_curve(name, default_type, description, components, seen, algo_
         _add_algorithm(
             name, "key-agree", components, seen, algo_refs,
             {"primitive": "key-agree", "parameterSetIdentifier": bits,
-             "cryptoFunctions": ["keyagree"]},
+             "cryptoFunctions": ["keyderive"]},
             description=description,
         )
 
@@ -411,6 +411,7 @@ def generate_cbom(parsed_data, target, port):
     components = []
     seen = set()
     algo_refs = {} 
+    dependencies = []
 
     all_cipher_suites = set(
         parsed_data["ciphers_tls10"] + parsed_data["ciphers_tls11"] +
@@ -460,8 +461,8 @@ def generate_cbom(parsed_data, target, port):
         if ctype == "hybrid" and kem in HYBRID_DECOMPOSITION:
             ec_name, kem_name = HYBRID_DECOMPOSITION[kem]
             ec_ref = _add_algorithm(
-                ec_name, "ecc", components, seen, algo_refs,
-                {"primitive": "ecc", "curve": ec_name, "cryptoFunctions": ["keyagree"]},
+                ec_name, "key-agree", components, seen, algo_refs,
+                {"primitive": "key-agree", "curve": ec_name, "cryptoFunctions": ["keyderive"]},
                 description=f"EC component of hybrid KEM {kem}"
             )
             kem_ref = _add_algorithm(
@@ -469,12 +470,13 @@ def generate_cbom(parsed_data, target, port):
                 {"primitive": "kem", "cryptoFunctions": ["encapsulate", "decapsulate"]},
                 description=f"PQ-KEM component of hybrid KEM {kem}"
             )
-            _add_algorithm(
+            hybrid_ref = _add_algorithm(
                 kem, "kem", components, seen, algo_refs,
-                {"primitive": "kem", "cryptoFunctions": ["encapsulate", "decapsulate"],
-                 "primitiveRefs": [ec_ref, kem_ref]},
+                {"primitive": "kem", "cryptoFunctions": ["encapsulate", "decapsulate"]},
                 description=f"Hybrid KEM combining classical EC and post-quantum KEM"
             )
+            # primitiveRefs is not valid in CycloneDX 1.6 algorithmProperties -> dependencies[]
+            dependencies.append({"ref": hybrid_ref, "dependsOn": [ec_ref, kem_ref]})
         else:
             _add_algorithm(
                 kem, "kem", components, seen, algo_refs,
@@ -511,7 +513,7 @@ def generate_cbom(parsed_data, target, port):
                 key_type = parts[0]
                 key_bits = parts[1]
                 key_name = f"{key_type}-{key_bits}"
-                primitive = "pke" if key_type == "RSA" else "ecc"
+                primitive = "pke" if key_type == "RSA" else "other"
                 algo_props = {
                     "primitive": primitive,
                     "parameterSetIdentifier": f"{key_bits} bits",
@@ -526,15 +528,17 @@ def generate_cbom(parsed_data, target, port):
                 )
 
         cert_props = {"certificateFormat": "X.509"}
+        cert_extra = []
         if i < len(parsed_data["cert_key_usages"]):
-            cert_props["keyUsage"] = parsed_data["cert_key_usages"][i]
+            # keyUsage is not valid in certificateProperties (CycloneDX 1.6) -> component property
+            cert_extra.append({"name": "tls.cert.keyUsage", "value": parsed_data["cert_key_usages"][i]})
         if sig_ref:
             cert_props["signatureAlgorithmRef"] = sig_ref
         if key_ref:
             cert_props["subjectPublicKeyRef"] = key_ref
 
         cert_label = "Server Certificate" if cert_count == 1 else f"Server Certificate #{i + 1}"
-        components.append({
+        cert_comp = {
             "type": "cryptographic-asset",
             "bom-ref": str(uuid.uuid4()),
             "name": cert_label,
@@ -542,7 +546,10 @@ def generate_cbom(parsed_data, target, port):
                 "assetType": "certificate",
                 "certificateProperties": cert_props
             }
-        })
+        }
+        if cert_extra:
+            cert_comp["properties"] = cert_extra
+        components.append(cert_comp)
 
     version_to_ciphers = {
         "SSLv2":   [],
@@ -598,6 +605,8 @@ def generate_cbom(parsed_data, target, port):
         },
         "components": components
     }
+    if dependencies:
+        cbom["dependencies"] = dependencies
 
     return cbom
 

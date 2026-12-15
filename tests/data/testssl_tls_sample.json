@@ -1,0 +1,121 @@
+[
+  {
+    "id": "SSLv2",
+    "ip": "lab.example.test/192.0.2.10",
+    "port": "443",
+    "severity": "INFO",
+    "finding": "not offered"
+  },
+  {
+    "id": "SSLv3",
+    "ip": "lab.example.test/192.0.2.10",
+    "port": "443",
+    "severity": "INFO",
+    "finding": "not offered"
+  },
+  {
+    "id": "TLS1",
+    "ip": "lab.example.test/192.0.2.10",
+    "port": "443",
+    "severity": "INFO",
+    "finding": "not offered"
+  },
+  {
+    "id": "TLS1_1",
+    "ip": "lab.example.test/192.0.2.10",
+    "port": "443",
+    "severity": "INFO",
+    "finding": "not offered"
+  },
+  {
+    "id": "TLS1_2",
+    "ip": "lab.example.test/192.0.2.10",
+    "port": "443",
+    "severity": "INFO",
+    "finding": "offered"
+  },
+  {
+    "id": "TLS1_3",
+    "ip": "lab.example.test/192.0.2.10",
+    "port": "443",
+    "severity": "INFO",
+    "finding": "offered (OK)"
+  },
+  {
+    "id": "cipher-tls1_2_xc030",
+    "ip": "lab.example.test/192.0.2.10",
+    "port": "443",
+    "severity": "INFO",
+    "finding": "xc030   ECDHE-RSA-AES256-GCM-SHA384   ECDH 256   AESGCM  256   TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"
+  },
+  {
+    "id": "cipher-tls1_3_x1302",
+    "ip": "lab.example.test/192.0.2.10",
+    "port": "443",
+    "severity": "INFO",
+    "finding": "x1302   TLS_AES_256_GCM_SHA384   ECDH 253   AESGCM  256   TLS_AES_256_GCM_SHA384"
+  },
+  {
+    "id": "cipher-tls1_3_x1303",
+    "ip": "lab.example.test/192.0.2.10",
+    "port": "443",
+    "severity": "INFO",
+    "finding": "x1303   TLS_CHACHA20_POLY1305_SHA256   ECDH 253   ChaCha20  256   TLS_CHACHA20_POLY1305_SHA256"
+  },
+  {
+    "id": "FS_ECDHE_curves",
+    "ip": "lab.example.test/192.0.2.10",
+    "port": "443",
+    "severity": "INFO",
+    "finding": "x25519 secp384r1"
+  },
+  {
+    "id": "FS_KEMs",
+    "ip": "lab.example.test/192.0.2.10",
+    "port": "443",
+    "severity": "INFO",
+    "finding": "X25519MLKEM768"
+  },
+  {
+    "id": "DH_groups",
+    "ip": "lab.example.test/192.0.2.10",
+    "port": "443",
+    "severity": "INFO",
+    "finding": "ffdhe2048"
+  },
+  {
+    "id": "FS_TLS12_sig_algs",
+    "ip": "lab.example.test/192.0.2.10",
+    "port": "443",
+    "severity": "INFO",
+    "finding": "RSA+SHA256"
+  },
+  {
+    "id": "FS_TLS13_sig_algs",
+    "ip": "lab.example.test/192.0.2.10",
+    "port": "443",
+    "severity": "INFO",
+    "finding": "ECDSA+SHA256"
+  },
+  {
+    "id": "cert_signatureAlgorithm",
+    "ip": "lab.example.test/192.0.2.10",
+    "port": "443",
+    "severity": "INFO",
+    "finding": "SHA256 with RSA"
+  },
+  {
+    "id": "cert_keySize",
+    "ip": "lab.example.test/192.0.2.10",
+    "port": "443",
+    "severity": "INFO",
+    "finding": "RSA 2048 bits"
+  },
+  {
+    "id": "cert_keyUsage",
+    "ip": "lab.example.test/192.0.2.10",
+    "port": "443",
+    "severity": "INFO",
+    "finding": "Digital Signature, Key Encipherment"
+  }
+]

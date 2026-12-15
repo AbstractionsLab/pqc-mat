@@ -122,7 +122,7 @@ def create_component(name, category, description=None, primitive_refs=None):
         algo_props['primitive'] = info['primitive']
 
     if info['primitive'] == 'key-agree':
-        algo_props['cryptoFunctions'] = ['keyagree']
+        algo_props['cryptoFunctions'] = ['keyderive']
     elif info['primitive'] == 'kem':
         algo_props['cryptoFunctions'] = ['encapsulate', 'decapsulate']
     elif info['cryptoFunctions']:
@@ -133,9 +133,6 @@ def create_component(name, category, description=None, primitive_refs=None):
 
     if info.get('mode'):
         algo_props['mode'] = info['mode']
-
-    if primitive_refs:
-        algo_props['primitiveRefs'] = primitive_refs
 
     comp = {
         'type': 'cryptographic-asset',
@@ -169,9 +166,9 @@ def create_hash_component(hash_name):
 
 def create_curve_component(curve_name):
     algo_props = {
-        'primitive': 'ecc',
+        'primitive': 'key-agree',
         'curve': curve_name,
-        'cryptoFunctions': ['keyagree'],
+        'cryptoFunctions': ['keyderive'],
     }
     psi = _CURVE_PSI.get(curve_name)
     if psi:
@@ -212,8 +209,8 @@ def create_pq_component(pq_name):
 
 def create_dh_group_component(dh_group):
     algo_props = {
-        'primitive': 'dh',
-        'cryptoFunctions': ['keyagree'],
+        'primitive': 'key-agree',
+        'cryptoFunctions': ['keyderive'],
     }
     if dh_group != 'dynamic':
         algo_props['parameterSetIdentifier'] = dh_group
@@ -294,9 +291,10 @@ def generate_cbom(parsed):
     material_components    = []
     protocol_components    = []
 
-    seen      = set()
-    algo_refs = {}
-    sub_refs  = {}
+    seen         = set()
+    algo_refs    = {}
+    sub_refs     = {}
+    dependencies = []
 
     for algo in parsed['kex_algorithms']:
         if algo in seen:
@@ -345,6 +343,8 @@ def generate_cbom(parsed):
             primitive_refs=primitive_refs if primitive_refs else None
         )
         algo_refs[algo] = comp['bom-ref']
+        if primitive_refs:
+            dependencies.append({'ref': comp['bom-ref'], 'dependsOn': primitive_refs})
         kex_components.append(comp)
 
     for algo in parsed['host_key_algorithms']:
@@ -382,13 +382,17 @@ def generate_cbom(parsed):
                 primitive_refs=primitive_refs if primitive_refs else None
             )
 
+            mac_props = []
             if info.get('etm') is True:
-                comp['cryptoProperties']['algorithmProperties']['etm'] = True
-
+                mac_props.append({'name': 'ssh.mac.etm', 'value': 'true'})
             if info.get('mac_type'):
-                comp['cryptoProperties']['algorithmProperties']['macType'] = info['mac_type']
+                mac_props.append({'name': 'ssh.mac.type', 'value': info['mac_type']})
+            if mac_props:
+                comp['properties'] = mac_props
 
             algo_refs[algo] = comp['bom-ref']
+            if primitive_refs:
+                dependencies.append({'ref': comp['bom-ref'], 'dependsOn': primitive_refs})
             mac_components.append(comp)
 
     for algo in parsed.get('compressions', []):
@@ -402,7 +406,8 @@ def generate_cbom(parsed):
                 'cryptoProperties': {
                     'assetType': 'algorithm',
                     'algorithmProperties': {
-                        'cryptoFunctions': ['compress']
+                        'primitive': 'other',
+                        'cryptoFunctions': ['other']
                     }
                 }
             }
@@ -488,7 +493,7 @@ def generate_cbom(parsed):
     if parsed.get('hassh'):
         properties.append({'name': 'server.hassh', 'value': parsed['hassh']})
 
-    return {
+    bom = {
         'bomFormat':    'CycloneDX',
         'specVersion':  '1.6',
         'serialNumber': f"urn:uuid:{uuid.uuid4()}",
@@ -504,6 +509,9 @@ def generate_cbom(parsed):
         },
         'components': components,
     }
+    if dependencies:
+        bom['dependencies'] = dependencies
+    return bom
 
 
 def main():
